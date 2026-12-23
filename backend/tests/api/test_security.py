@@ -11,6 +11,7 @@ from app import storage
 from app.config import get_settings
 from app.db import get_engine
 from app.models import utcnow
+from app.services import datasets
 
 from .conftest import PASSWORD, Api, client
 
@@ -263,6 +264,39 @@ def test_upload_size_limit(api, monkeypatch):
     assert response.json()["error"]["code"] == "limit_exceeded"
 
 
+def test_strangers_cannot_make_the_server_store_a_body(api, monkeypatch):
+    """The refusal must come before the body is read, not after."""
+
+    def parse(*_args, **_kwargs):
+        raise AssertionError("the body was parsed")
+
+    monkeypatch.setattr("starlette.requests.Request.form", parse)
+    versions = f"/api/v1/datasets/{uuid.uuid4()}/versions"
+    for url, headers in (
+        ("/api/v1/datasets", {}),
+        (versions, {"Authorization": "Bearer dsk_wrong"}),
+        (versions, {"Cookie": "ds_session=wrong"}),
+    ):
+        response = client().post(url, files={"file": ("a.csv", SMALL)}, headers=headers)
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "unauthorized"
+
+
+def test_only_a_few_files_are_parsed_at_once(api, monkeypatch):
+    slots = datasets._slots()
+    for _ in range(get_settings().concurrent_uploads):
+        slots.acquire()
+    wait = datasets._parsing_slot
+    monkeypatch.setattr(datasets, "_parsing_slot", lambda: wait(0.01))
+    try:
+        assert api.refused(503, "POST", "/datasets", files={"file": ("a.csv", SMALL)})["code"] == "busy"
+        assert api.ok("GET", "/datasets")["total"] == 0
+    finally:
+        for _ in range(get_settings().concurrent_uploads):
+            slots.release()
+    api.upload(SMALL)
+
+
 def test_json_bodies_are_limited(api):
     api.refused(413, "PATCH", "/me", content=b"x" * (5 * 1024 * 1024))
 
@@ -302,6 +336,7 @@ def test_security_headers(api):
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["x-frame-options"] == "DENY"
     assert headers["cache-control"] == "no-store"
+    assert headers["content-security-policy"].startswith("default-src 'none'")
     assert "access-control-allow-origin" not in api.get("/healthz", headers={"Origin": "https://evil.example"}).headers
 
 

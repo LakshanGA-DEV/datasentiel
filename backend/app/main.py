@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -9,12 +10,15 @@ import uuid
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import errors, logs
 from .config import get_settings
 from .routers import analyses, auth, datasets, documents, system
 from .schemas import ErrorResponse
+from .security import has_valid_credentials
 
 log = logging.getLogger("datasentinel.access")
 
@@ -26,7 +30,10 @@ _HEADERS = [
     (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"no-referrer"),
     (b"cache-control", b"no-store"),
+    (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),
 ]
+#: The interactive reference loads its viewer from a CDN.
+_DOCS = "/api/v1/docs"
 
 
 class _BodyTooLarge(Exception):
@@ -45,7 +52,8 @@ class RequestGuard:
             return
         request_id = uuid.uuid4().hex
         scope.setdefault("state", {})["request_id"] = request_id
-        limit = get_settings().max_upload_bytes + 1024 * 1024 if _UPLOAD.match(scope["path"]) else SMALL_BODY
+        upload = scope["method"] == "POST" and _UPLOAD.match(scope["path"]) is not None
+        limit = get_settings().max_upload_bytes + 1024 * 1024 if upload else SMALL_BODY
         started, status, received = time.perf_counter(), 500, 0
         too_large = answered = False
 
@@ -64,6 +72,8 @@ class RequestGuard:
                 answered = True
                 status = message["status"]
                 present = {name.lower() for name, _ in message["headers"]}
+                if scope["path"] == _DOCS:
+                    present.add(b"content-security-policy")
                 message["headers"] = [
                     *message["headers"],
                     *((n, v) for n, v in _HEADERS if n not in present),
@@ -76,31 +86,33 @@ class RequestGuard:
             if not too_large or answered:
                 await marked_send(message)
 
-        async def refuse() -> None:
-            body = (
-                '{"error":{"code":"limit_exceeded","message":"The request is larger than the limit of '
-                f'{limit // 1024**2} MB.","request_id":"{request_id}"}}}}'
-            ).encode()
+        async def refuse(status: int, code: str, message: str) -> None:
+            body = json.dumps({"error": {"code": code, "message": message, "request_id": request_id}}).encode()
             await marked_send(
                 {
-                    "type": "http.response.start", "status": 413,
+                    "type": "http.response.start", "status": status,
                     "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
                                 (b"connection", b"close")],
                 }
             )  # fmt: skip
             await marked_send({"type": "http.response.body", "body": body})
 
+        async def refuse_size() -> None:
+            await refuse(413, "limit_exceeded", f"The request is larger than the limit of {limit // 1024**2} MB.")
+
         declared = dict(scope["headers"]).get(b"content-length", b"0")
         try:
             if declared.isdigit() and int(declared) > limit:
-                await refuse()
+                await refuse_size()
+            elif upload and not await run_in_threadpool(has_valid_credentials, HTTPConnection(scope)):
+                await refuse(401, "unauthorized", "Sign in or send a valid API key.")
             else:
                 await self.app(scope, limited_receive, app_send)
                 if too_large and not answered:
-                    await refuse()
+                    await refuse_size()
         except _BodyTooLarge:
             if not answered:
-                await refuse()
+                await refuse_size()
         finally:
             log.info(
                 "request",
@@ -123,7 +135,7 @@ def create_app() -> FastAPI:
             '`{"error": {"code", "message", "details", "request_id"}}`.'
         ),
         openapi_url="/api/v1/openapi.json",
-        docs_url="/api/v1/docs",
+        docs_url=_DOCS,
         redoc_url=None,
         responses={422: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
     )

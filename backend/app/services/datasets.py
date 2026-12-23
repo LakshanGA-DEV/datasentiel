@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+from threading import BoundedSemaphore
 from typing import Any, BinaryIO
 
 from sqlalchemy import func, select
@@ -21,6 +25,24 @@ from ..models import Analysis, Dataset, DatasetVersion, RunStatus, utcnow
 from ..schemas import DatasetOut, DatasetStatus, VersionOut, VersionSummary
 from ..security import Caller
 from .common import as_uuid, audit
+
+
+@lru_cache
+def _slots() -> BoundedSemaphore:
+    return BoundedSemaphore(get_settings().concurrent_uploads)
+
+
+@contextmanager
+def _parsing_slot(wait_seconds: float = 60) -> Iterator[None]:
+    """Parsing a large file takes a multiple of its size in memory, so only a
+    few files are parsed at once and the others wait their turn."""
+    if not _slots().acquire(timeout=wait_seconds):
+        raise ApiError(503, "busy", "Other uploads are being processed. Try again in a minute.", {"Retry-After": "60"})
+    try:
+        yield
+    finally:
+        _slots().release()
+
 
 STATUS: dict[str | None, DatasetStatus] = {
     "PASS": "healthy", "WARNING": "attention", "BLOCK": "blocked", None: "not_evaluated",
@@ -192,9 +214,10 @@ def add_version(
         if existing is not None:
             storage.remove(folder)
             return existing, True
-        result = ingest_file(
-            original, filename, folder / "table.parquet", options=upload.options, limits=settings.ingest_limits
-        )
+        with _parsing_slot():
+            result = ingest_file(
+                original, filename, folder / "table.parquet", options=upload.options, limits=settings.ingest_limits
+            )
         if parent_id is not None and parent_id not in {v.id for v in versions}:
             raise ApiError(422, "invalid_parent", "The parent must be a version of the same dataset.")
         version = DatasetVersion(

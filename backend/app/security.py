@@ -18,9 +18,10 @@ from fastapi import Depends, Request
 from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.requests import HTTPConnection
 
 from .config import get_settings
-from .db import get_session
+from .db import get_session, session_factory
 from .errors import ApiError
 from .models import ApiKey, LoginSession, Role, User, utcnow
 from .queue import get_redis
@@ -87,15 +88,37 @@ def _unauthorised() -> ApiError:
     )
 
 
+def _find_key(session: Session, header: str) -> ApiKey | None:
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return None
+    key = session.scalar(select(ApiKey).where(ApiKey.key_hash == digest(token.strip())))
+    if key is None or key.revoked_at or (key.expires_at and key.expires_at <= utcnow()) or not key.user.active:
+        return None
+    return key
+
+
+def _find_login(session: Session, token: str) -> LoginSession | None:
+    login = session.scalar(select(LoginSession).where(LoginSession.token_hash == digest(token))) if token else None
+    return login if login and login.expires_at > utcnow() and login.user.active else None
+
+
+def has_valid_credentials(connection: HTTPConnection) -> bool:
+    """Checked before an upload body is read, because the framework stores the
+    whole body on disk before it looks at who is calling."""
+    header = connection.headers.get("authorization", "")
+    with session_factory()() as session:
+        if header:
+            return _find_key(session, header) is not None
+        return _find_login(session, connection.cookies.get(COOKIE, "")) is not None
+
+
 def current_caller(request: Request, session: SessionDep) -> Caller:
     header = request.headers.get("authorization", "")
     now = utcnow()
     if header:
-        scheme, _, token = header.partition(" ")
-        if scheme.lower() != "bearer" or not token:
-            raise _unauthorised()
-        key = session.scalar(select(ApiKey).where(ApiKey.key_hash == digest(token.strip())))
-        if key is None or key.revoked_at or (key.expires_at and key.expires_at <= now) or not key.user.active:
+        key = _find_key(session, header)
+        if key is None:
             raise _unauthorised()
         if key.last_used_at is None or now - key.last_used_at > timedelta(minutes=1):
             key.last_used_at = now
@@ -104,9 +127,8 @@ def current_caller(request: Request, session: SessionDep) -> Caller:
         role = min(Role(key.role), Role(key.user.role), key=lambda r: r.rank)
         caller = Caller(key.user, role, key.workspace_id, key)
     else:
-        token = request.cookies.get(COOKIE, "")
-        login = session.scalar(select(LoginSession).where(LoginSession.token_hash == digest(token))) if token else None
-        if login is None or login.expires_at <= now or not login.user.active:
+        login = _find_login(session, request.cookies.get(COOKIE, ""))
+        if login is None:
             raise _unauthorised()
         # Browsers cannot add this header to a cross-site form post.
         if request.method not in ("GET", "HEAD", "OPTIONS") and CLIENT_HEADER not in request.headers:

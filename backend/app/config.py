@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     max_rows: int = Field(default=10_000_000, ge=1)
     max_columns: int = Field(default=1_000, ge=1)
     max_uncompressed_mb: int = Field(default=4_096, ge=1)
+    concurrent_uploads: int = Field(default=2, ge=1, description="Files parsed at once by one API process.")
     max_malformed_fraction: float = Field(default=0.10, ge=0, le=1)
 
     rate_limit_per_minute: int = Field(default=600, ge=1)
