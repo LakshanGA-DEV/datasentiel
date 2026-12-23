@@ -5,11 +5,12 @@ import { useState } from "react";
 import { VersionPicker } from "@/components/features/analysis";
 import { DriftWorkspace } from "@/components/features/drift";
 import { AnalysisPage } from "@/components/features/pick-analysis";
+import { SettingsFields, type Setting, type SettingValues } from "@/components/features/settings-fields";
 import { EmptyState, Field, GlassPanel, InlineError } from "@/components/ui";
 import type { DriftConfig } from "@/lib/api";
 import { useCanEdit, useStartAnalysis, useUrlState, useVersion } from "@/lib/hooks";
 
-const SETTINGS: { key: keyof DriftConfig; label: string; value: number; min: number; max: number; step: number; help: string }[] = [
+const SETTINGS: Setting<keyof DriftConfig>[] = [
   { key: "psi_potential", label: "PSI, potential", value: 0.1, min: 0.01, max: 5, step: 0.01, help: "Custom from credit-risk practice." },
   { key: "psi_significant", label: "PSI, significant", value: 0.25, min: 0.01, max: 5, step: 0.01, help: "Must not be below the potential value." },
   { key: "wasserstein_potential", label: "Shift in σ, potential", value: 0.1, min: 0.01, max: 10, step: 0.01, help: "Average move, in reference standard deviations." },
@@ -24,7 +25,7 @@ function Compare({ onStarted }: { onStarted: (id: string) => void }) {
   const [current, setCurrent] = useState<[string | null, string | null]>([null, null]);
   const [target, setTarget] = useState("");
   const [advanced, setAdvanced] = useState(false);
-  const [config, setConfig] = useState<Partial<Record<keyof DriftConfig, number>>>({});
+  const [config, setConfig] = useState<SettingValues<keyof DriftConfig>>({});
   const version = useVersion(current[1]);
   const start = useStartAnalysis((a) => onStarted(a.id));
   if (!canEdit) return null;
@@ -47,7 +48,7 @@ function Compare({ onStarted }: { onStarted: (id: string) => void }) {
         {same && <p className="mt-3 text-warn">Reference and current are the same version. Choose two different ones.</p>}
         {advanced && (
           <div className="mt-5 grid grid-cols-1 gap-4 border-t border-holo/15 pt-4 sm:grid-cols-2 xl:grid-cols-6">
-            {SETTINGS.map((s) => <Field key={s.key} label={s.label} help={s.help}>{(p) => <input {...p} type="number" className="field" min={s.min} max={s.max} step={s.step} defaultValue={s.value} onChange={(e) => setConfig((c) => ({ ...c, [s.key]: e.target.value === "" ? undefined : Number(e.target.value) }))} />}</Field>)}
+            <SettingsFields settings={SETTINGS} onChange={setConfig} />
           </div>
         )}
         {start.error && <InlineError message={start.error.message} />}
@@ -59,7 +60,7 @@ function Compare({ onStarted }: { onStarted: (id: string) => void }) {
 export default function DriftPage() {
   const [params, setParams] = useUrlState();
   return (
-    <AnalysisPage title="Drift analysis" kind="drift" kinds={["drift", "full"]} needsReference icon={Gauge}
+    <AnalysisPage title="Drift analysis" kinds={["drift", "full"]} needsReference icon={Gauge}
       description="Compare a dataset with a reference, feature by feature. Each result separates what is detectable from what is large enough to matter."
       empty="Choose a reference and a current version above to compare their distributions."
       toolbar={(select) => <Compare onStarted={select} />}>

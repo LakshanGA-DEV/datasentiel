@@ -95,6 +95,21 @@ test("compare two versions with custom thresholds", async ({ page }) => {
   await expect(page.getByRole("row", { name: /income Significant/ })).toBeVisible();
 });
 
+test("look for anomalies with chosen methods and thresholds", async ({ page }) => {
+  await signUp(page);
+  await page.goto("/datasets/new");
+  await upload(page, "readings.csv", customers(1200, 3, (row, i) => { if (i === 41) row.income = 900_000; }));
+  await page.goto("/anomalies");
+  await page.getByLabel("Dataset: dataset").selectOption({ label: "readings" });
+  await page.getByRole("button", { name: "Methods" }).click();
+  for (const name of ["IQR fences", "Z-score", "Isolation Forest"]) await page.getByRole("checkbox", { name, exact: true }).uncheck();
+  // One income is 95 times the usual distance away, everything else is ordinary.
+  await page.getByLabel("Robust z-score above").fill("50");
+  await page.getByRole("button", { name: "Detect" }).click();
+  await expect(page.getByRole("heading", { name: "Row 42" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Unusual rows" }).getByRole("row")).toHaveCount(2);
+});
+
 test("edit a contract and a policy", async ({ page }) => {
   await signUp(page);
   await page.goto("/contracts/new");
