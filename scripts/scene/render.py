@@ -128,7 +128,7 @@ def paint_ridges(image: np.ndarray) -> None:
         colour = rgb(dark) * (1 - down) + rgb(foot) * down
         # Faces turned towards the sun catch light.
         slope = np.gradient(cv2.GaussianBlur(line[None, :], (0, 0), 28)[0])
-        facing = np.clip(slope * np.sign(xx[0] - SUN[0]) * 2.2 + 0.2, 0, 1)
+        facing = np.clip(slope * np.tanh((xx[0] - SUN[0]) / 320) * 2.2 + 0.2, 0, 1)
         folds = noise(W, H, 170, 110, 6)
         light = facing[None, :] * np.exp(-np.clip(depth, 0, None) / 60) * (0.15 + 1.1 * folds)
         light *= np.exp(-((xx - SUN[0]) / 1300) ** 2) * rim

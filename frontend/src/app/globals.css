@@ -1,0 +1,303 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------- tokens */
+
+@theme {
+  --color-midnight: #120b1b;
+  --color-aubergine: #1b1027;
+  --color-violet-deep: #261436;
+  --color-plum: #30203d;
+
+  --color-violet: #a855f7;
+  --color-holo: #c084fc;
+  --color-magenta: #ed4fcb;
+  --color-rose: #f58bcb;
+
+  --color-coral: #ff806f;
+  --color-copper: #ed945c;
+  --color-gold: #ffd18a;
+  --color-amber: #ffc24b;
+
+  --color-ink: #fff8ff;
+  --color-soft: #cbbbd6;
+  /* Lifted from #95849F: 4.9:1 on the panels instead of 4.2:1. */
+  --color-muted: #a898b3;
+
+  --color-good: #6fd9a3;
+  --color-warn: #ffc24b;
+  --color-bad: #ff7b86;
+
+  /* Chart series. Fixed meaning everywhere: reference violet, current gold. */
+  --color-reference: #a855f7;
+  --color-current: #ffc24b;
+
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-serif: "Source Serif 4 Variable", Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --radius-panel: 18px;
+  --radius-control: 11px;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-panel: 0 18px 44px -22px rgb(8 2 16 / 0.9);
+  --shadow-lift: 0 14px 30px -14px rgb(168 85 247 / 0.45);
+
+  --animate-rise: rise 520ms var(--ease-out-expo) both;
+  --animate-fade: fade 240ms ease-out both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0.001;
+    transform: translateY(10px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sweep {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes spin-slow {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* ------------------------------------------------------------------ base */
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-midnight);
+    scrollbar-color: #5a3d73 transparent;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: rgb(237 79 203 / 0.45);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="tab"],
+  summary,
+  select {
+    cursor: pointer;
+  }
+  input,
+  textarea {
+    caret-color: var(--color-gold);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* -------------------------------------------------------------- surfaces */
+
+@layer components {
+  .glass {
+    position: relative;
+    border-radius: var(--radius-panel);
+    background: linear-gradient(155deg, rgb(46 26 66 / 0.78), rgb(24 13 36 / 0.86) 55%);
+    box-shadow: var(--shadow-panel);
+  }
+  @supports (backdrop-filter: blur(1px)) {
+    .glass-blur {
+      backdrop-filter: blur(16px) saturate(1.2);
+    }
+  }
+  /* A hairline that goes from violet to copper, like light along an edge. */
+  .glass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(
+      140deg,
+      rgb(192 132 252 / 0.5),
+      rgb(192 132 252 / 0.14) 38%,
+      rgb(237 79 203 / 0.12) 62%,
+      rgb(237 148 92 / 0.42)
+    );
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+  .field {
+    width: 100%;
+    min-height: 40px;
+    padding: 0.5rem 0.8rem;
+    border-radius: var(--radius-control);
+    border: 1px solid rgb(192 132 252 / 0.28);
+    background: rgb(18 11 27 / 0.66);
+    color: var(--color-ink);
+    transition: border-color 160ms;
+  }
+  .field:hover {
+    border-color: rgb(192 132 252 / 0.5);
+  }
+  .field::placeholder {
+    color: var(--color-muted);
+  }
+  .field:disabled {
+    opacity: 0.55;
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--color-bad);
+  }
+  select.field {
+    appearance: none;
+    padding-right: 2.2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23cbbbd6' stroke-width='1.8'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    text-overflow: ellipsis;
+  }
+  select.field option {
+    background: var(--color-violet-deep);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.45rem 1.1rem;
+    border-radius: 999px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition:
+      transform 200ms var(--ease-out-expo),
+      box-shadow 200ms,
+      background-color 160ms,
+      border-color 160ms;
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  /* White stays above 4.5:1 along the whole gradient. */
+  .btn-primary {
+    background: linear-gradient(100deg, #7a2fe0, #b2349a 58%, #bf533b);
+    color: #fff;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.28),
+      0 10px 24px -12px rgb(237 79 203 / 0.75);
+  }
+  .btn-primary:hover:not(:disabled) {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.36),
+      0 14px 30px -10px rgb(237 110 150 / 0.8);
+  }
+  .btn-ghost {
+    border: 1px solid rgb(192 132 252 / 0.4);
+    background: rgb(27 16 39 / 0.62);
+    color: var(--color-ink);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    border-color: var(--color-rose);
+    background: rgb(48 32 61 / 0.85);
+  }
+  .btn-danger {
+    border: 1px solid rgb(255 123 134 / 0.5);
+    background: rgb(120 20 45 / 0.35);
+    color: #ffc9ce;
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: rgb(140 24 52 / 0.6);
+  }
+  .btn-sm {
+    min-height: 32px;
+    padding: 0.2rem 0.8rem;
+    font-size: 13.5px;
+  }
+  .btn-icon {
+    min-height: 36px;
+    width: 36px;
+    padding: 0;
+  }
+  .label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--color-soft);
+  }
+  .skeleton {
+    border-radius: 8px;
+    background: linear-gradient(90deg, rgb(192 132 252 / 0.08) 25%, rgb(192 132 252 / 0.2) 50%, rgb(192 132 252 / 0.08) 75%);
+    background-size: 200% 100%;
+    animation: sweep 1.6s linear infinite;
+  }
+}
+
+/* ------------------------------------------------------------- libraries */
+
+.recharts-surface:focus,
+.recharts-wrapper *:focus {
+  outline: none;
+}
+.recharts-wrapper:focus-within {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.react-flow {
+  --xy-edge-stroke: #7c57a0;
+  --xy-edge-stroke-selected: var(--color-gold);
+  --xy-background-color: transparent;
+  --xy-controls-button-background-color: var(--color-violet-deep);
+  --xy-controls-button-background-color-hover: var(--color-plum);
+  --xy-controls-button-color: var(--color-ink);
+  --xy-controls-button-border-color: rgb(192 132 252 / 0.3);
+  --xy-edge-label-color: var(--color-soft);
+  --xy-edge-label-background-color: var(--color-aubergine);
+  --xy-attribution-background-color: transparent;
+}
+.react-flow__attribution a {
+  color: var(--color-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

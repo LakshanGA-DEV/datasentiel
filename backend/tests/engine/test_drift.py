@@ -222,3 +222,14 @@ def test_histogram_shares_sum_to_one(compare, rng):
     d = feature(compare({"x": rng.lognormal(size=900)}, {"x": rng.lognormal(0.5, size=700)})).distribution
     assert sum(d.reference) == pytest.approx(1)
     assert sum(d.current) == pytest.approx(1)
+
+
+def test_sentinel_values_do_not_flatten_the_chart(compare, rng):
+    values = rng.normal(50, 5, 2000)
+    spoiled = values.copy()
+    spoiled[:80] = 99_999
+    d = feature(compare({"x": values}, {"x": spoiled})).distribution
+    assert d.clipped
+    assert d.edges[-1] < 100
+    assert sum(d.current) == pytest.approx(1)
+    assert d.current[-1] >= 0.04

@@ -77,6 +77,8 @@ class Distribution(Model):
     labels: list[str] | None = None
     reference: list[float]
     current: list[float]
+    #: Extreme values were counted in the outermost bins to keep the rest readable.
+    clipped: bool = False
 
 
 class FeatureDrift(Model):
@@ -180,6 +182,14 @@ def _plot_histogram(reference: np.ndarray, current: np.ndarray) -> Distribution:
         pooled_low, pooled_high = min(reference.min(), current.min()), max(reference.max(), current.max())
     if pooled_low == pooled_high:
         pooled_low, pooled_high = pooled_low - 0.5, pooled_high + 0.5
+    # A sentinel such as 99999 would squeeze everything else into one bin. Then
+    # show the reference range with half its width on each side.
+    low, high = np.quantile(reference, [0.005, 0.995])
+    if high > low and pooled_high - pooled_low > 5 * (high - low):
+        margin = 0.5 * (high - low)
+        pooled_low, pooled_high = max(pooled_low, low - margin), min(pooled_high, high + margin)
+    outside = [(v < pooled_low) | (v > pooled_high) for v in (reference, current)]
+    clipped = bool(max(mask.mean() for mask in outside) > 0.006)
     bins = int(np.clip(np.sqrt(min(len(reference), len(current))), 8, 32))
     edges = np.linspace(pooled_low, pooled_high, bins + 1)
     # Values beyond the plotted range are counted in the first and last bin.
@@ -187,7 +197,7 @@ def _plot_histogram(reference: np.ndarray, current: np.ndarray) -> Distribution:
         (np.histogram(np.clip(v, pooled_low, pooled_high), bins=edges)[0] / len(v)).tolist()
         for v in (reference, current)
     ]
-    return Distribution(kind="histogram", edges=edges.tolist(), reference=shares[0], current=shares[1])
+    return Distribution(kind="histogram", edges=edges.tolist(), reference=shares[0], current=shares[1], clipped=clipped)
 
 
 def _measure_numeric(work: _Work, reference: np.ndarray, current: np.ndarray, config: DriftConfig) -> None:
@@ -425,18 +435,18 @@ def _classify(work: _Work, config: DriftConfig) -> None:
         reasons.append("No hypothesis test applies to these counts, so the change cannot be confirmed statistically.")
     elif q_value <= config.alpha:
         result.classification = [DriftClass.NONE, DriftClass.POTENTIAL, DriftClass.SIGNIFICANT][level]
-        reasons.append(f"The change is statistically detectable (adjusted p = {_p(q_value)}).")
+        reasons.append(f"The change is statistically detectable (adjusted p {_p(q_value)}).")
         if level == 0:
             reasons.append("Its size is below every configured threshold, so it is not treated as drift.")
     else:
         result.classification = DriftClass.POTENTIAL if level == 2 else DriftClass.NONE
-        reasons.append(f"The change is not statistically detectable (adjusted p = {_p(q_value)}).")
+        reasons.append(f"The change is not statistically detectable (adjusted p {_p(q_value)}).")
     result.severity = _SEVERITY[result.classification]
     result.reasons = reasons
 
 
 def _p(value: float) -> str:
-    return "< 0.0001" if value < 0.0001 else f"{value:.4f}"
+    return "< 0.0001" if value < 0.0001 else f"= {value:.4f}"
 
 
 def _classify_missingness(columns: list[tuple[str, Missingness]], config: DriftConfig) -> list[str]:
