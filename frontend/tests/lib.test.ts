@@ -104,10 +104,25 @@ describe("workflow state", () => {
 
 describe("lineage layout", () => {
   const node = (id: string, type = "version") => ({ id, type, label: id, detail: "", created_at: "2026-01-01", data: {} }) as never;
-  it("places every node to the right of what it came from", () => {
-    const places = layout({ dataset_id: "d", nodes: ["c", "b", "a"].map((id) => node(id)), edges: [{ source: "a", target: "b", relation: "" }, { source: "b", target: "c", relation: "" }] });
-    expect(places.get("a")!.x).toBeLessThan(places.get("b")!.x);
-    expect(places.get("b")!.x).toBeLessThan(places.get("c")!.x);
+  it("gives each version a band, with its past on the left and its use on the right", () => {
+    const at = (day: number, id: string, type: string) => ({ ...(node(id, type) as object), created_at: `2026-01-0${day}` }) as never;
+    const places = layout({
+      dataset_id: "d",
+      nodes: [at(4, "check2", "analysis"), at(1, "file", "source"), at(1, "v1", "version"), at(3, "v2", "version"), at(2, "check1", "analysis")],
+      edges: [
+        { source: "file", target: "v1", relation: "source" }, { source: "v1", target: "v2", relation: "parent of" },
+        { source: "v1", target: "check1", relation: "analysed by" }, { source: "v2", target: "check2", relation: "analysed by" },
+        { source: "v1", target: "check2", relation: "reference for" },
+      ],
+    });
+    const p = (id: string) => places.get(id)!;
+    expect(p("file").x).toBeLessThan(p("v1").x);
+    expect(p("v1").x).toBeLessThan(p("check1").x);
+    expect(p("v1").x).toBe(p("v2").x);
+    expect(p("v1").y).toBeLessThan(p("v2").y);
+    expect(p("check1").y).toBe(p("v1").y);
+    expect(p("check2").y).toBe(p("v2").y);
+    expect(new Set([...places.values()].map((v) => `${v.x},${v.y}`)).size).toBe(5);
   });
   it("survives a cycle", () => {
     const places = layout({ dataset_id: "d", nodes: [node("a"), node("b")], edges: [{ source: "a", target: "b", relation: "" }, { source: "b", target: "a", relation: "" }] });
