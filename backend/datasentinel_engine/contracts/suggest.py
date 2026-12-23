@@ -47,8 +47,10 @@ def suggest_contract(profile: DatasetProfile) -> m.Contract:
         if c.is_potential_identifier:
             rules.append(m.Unique(id=rule_id("unique", c.name), column=c.name, severity=Severity.CRITICAL))
         elif c.numeric and c.numeric.min is not None and c.numeric.max is not None:
-            # New data will exceed the extremes seen so far; leave half the range as margin.
-            margin = max(0.5 * (c.numeric.max - c.numeric.min), 0.1 * abs(c.numeric.max))
+            # New data will exceed the extremes seen so far, more so in small or
+            # long-tailed samples. The draft guards against impossible values;
+            # gradual change is the drift detector's task.
+            margin = max(c.numeric.max - c.numeric.min, 0.1 * abs(c.numeric.max))
             low = 0.0 if c.numeric.min >= 0 else _round_out(c.numeric.min - margin, up=False)
             high = _round_out(c.numeric.max + margin, up=True)
             rules.append(

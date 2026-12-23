@@ -37,7 +37,7 @@ include = ["app*", "datasentinel_engine*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", ".."]
-filterwarnings = ["error::RuntimeWarning"]
+filterwarnings = ["error::RuntimeWarning", "error::sqlalchemy.exc.SADeprecationWarning", "ignore:Using `httpx`"]
 
 [tool.ruff]
 line-length = 120
