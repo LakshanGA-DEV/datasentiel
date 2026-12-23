@@ -39,15 +39,15 @@ export default function DeveloperPage() {
     <>
       <PageHeader title="Developer toolkit" description="Run the same checks from Python, a terminal or CI. Every example uses commands that exist in this version." />
       <Tabs label="Toolkit" value={tab} onChange={setTab} tabs={[{ value: "python", label: "Python SDK" }, { value: "cli", label: "CLI" }, { value: "actions", label: "GitHub Actions" }, { value: "api", label: "REST API" }, { value: "keys", label: "API keys" }]}>
-        <TabPanel value="python"><div className="grid gap-5 xl:grid-cols-2">{python(origin).map((s) => <CodeBlock key={s.title} {...s} />)}</div></TabPanel>
+        <TabPanel value="python"><div className="grid grid-cols-1 gap-5 xl:grid-cols-2">{python(origin).map((s) => <CodeBlock key={s.title} {...s} />)}</div></TabPanel>
         <TabPanel value="cli">
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
             <div className="space-y-5">{cli(origin).map((s) => <CodeBlock key={s.title} {...s} />)}</div>
             <GlassPanel title="Exit codes" className="self-start"><DataTable caption="Exit codes" rows={EXIT_CODES} rowKey={(e) => String(e.code)} columns={[{ key: "c", header: "Code", align: "right", cell: (e) => <span className="font-mono font-bold text-gold">{e.code}</span> }, { key: "m", header: "Meaning", cell: (e) => e.meaning }]} /></GlassPanel>
           </div>
         </TabPanel>
         <TabPanel value="actions">
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
             <CodeBlock title=".github/workflows/dataset-gate.yml" code={workflow} />
             <GlassPanel title="Set it up" className="self-start">
               <ol className="list-decimal space-y-3 pl-5 text-soft marker:font-semibold marker:text-gold">

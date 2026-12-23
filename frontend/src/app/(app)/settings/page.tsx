@@ -15,7 +15,7 @@ function Account({ me }: { me: Me }) {
   const rename = useAction((name: string) => api("/me", { method: "PATCH", body: { name } }), () => toast("Name saved."));
   const password = useAction((body: object) => api("/me/password", { method: "POST", body }), () => toast("Password changed. Other sessions are signed out."));
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       <GlassPanel title="Profile">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); rename.mutate(values(e.currentTarget).name!); }}>
           <Field label="Name">{(p) => <input {...p} name="name" className="field" defaultValue={me.user.name} required maxLength={120} />}</Field>
@@ -47,7 +47,7 @@ function Workspace({ me }: { me: Me }) {
   const update = useAction(({ id, ...body }: { id: string; role?: string; active?: boolean }) => api(`/workspace/members/${id}`, { method: "PATCH", body }), () => toast("Member updated."));
   return (
     <div className="space-y-5">
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <GlassPanel title="Workspace">
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); rename.mutate(values(e.currentTarget).name!); }}>
             <Field label="Name" help={owner ? undefined : "Only owners can change this."}>{(p) => <input {...p} name="name" className="field" defaultValue={me.workspace.name} disabled={!owner} required maxLength={120} />}</Field>

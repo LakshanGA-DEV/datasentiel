@@ -46,7 +46,7 @@ function Compare({ onStarted }: { onStarted: (id: string) => void }) {
         </div>
         {same && <p className="mt-3 text-warn">Reference and current are the same version. Choose two different ones.</p>}
         {advanced && (
-          <div className="mt-5 grid gap-4 border-t border-holo/15 pt-4 sm:grid-cols-2 xl:grid-cols-6">
+          <div className="mt-5 grid grid-cols-1 gap-4 border-t border-holo/15 pt-4 sm:grid-cols-2 xl:grid-cols-6">
             {SETTINGS.map((s) => <Field key={s.key} label={s.label} help={s.help}>{(p) => <input {...p} type="number" className="field" min={s.min} max={s.max} step={s.step} defaultValue={s.value} onChange={(e) => setConfig((c) => ({ ...c, [s.key]: e.target.value === "" ? undefined : Number(e.target.value) }))} />}</Field>)}
           </div>
         )}

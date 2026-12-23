@@ -3,7 +3,7 @@ import { Mark } from "@/components/shell/brand";
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <main className="relative grid min-h-screen items-center lg:grid-cols-[minmax(440px,0.8fr)_1.2fr]">
+    <main className="relative grid grid-cols-1 min-h-screen items-center lg:grid-cols-[minmax(440px,0.8fr)_1.2fr]">
       <div aria-hidden className="absolute inset-0 overflow-hidden">
         <div className="absolute inset-0 bg-[url(/scene/landscape-small.webp)] bg-cover bg-center md:bg-[url(/scene/landscape.webp)] md:bg-[66%_center]" />
         <div className="absolute inset-0 bg-[url(/scene/foreground-small.webp)] bg-cover bg-center md:bg-[url(/scene/foreground.webp)] md:bg-[66%_center]" />

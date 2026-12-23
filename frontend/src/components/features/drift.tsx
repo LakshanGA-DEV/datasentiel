@@ -45,7 +45,7 @@ export function FeatureDetail({ feature: f, reference, current, explanation }: {
         {!!f.vanished_categories?.length && <p className="mt-2 text-soft">No longer present: {f.vanished_categories.map((c) => `“${c}”`).join(", ")}.</p>}
       </div>
       {explanation && explanation.next_steps.length > 0 && (
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div><h4 className="mb-1.5 font-semibold text-gold">Possible causes, not verified</h4><ul className="space-y-1.5 text-soft">{explanation.possible_causes.map((x) => <li key={x}>{x}</li>)}</ul></div>
           <div><h4 className="mb-1.5 font-semibold text-gold">Investigate next</h4><ul className="space-y-1.5 text-soft">{explanation.next_steps.map((x) => <li key={x}>{x}</li>)}</ul></div>
         </div>
@@ -79,7 +79,7 @@ export function DriftWorkspace({ drift, analysis, explanations, selected, onSele
           ["Label shift", drift.label_shift ? <StatusIndicator key="l" status={drift.label_shift} /> : "No label set"],
         ]} />
       </GlassPanel>
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
         <GlassPanel title="Features" className="self-start" hint="A feature counts as drifted when the change is statistically detectable after correction for multiple tests and also large enough to pass a configured threshold.">
           <DataTable caption="Feature comparison" rows={drift.features} rowKey={(f) => f.feature} selectedKey={feature?.feature} onRowClick={(f) => select(f.feature)}
             empty={<EmptyState title="No comparable features" />}
@@ -94,7 +94,7 @@ export function DriftWorkspace({ drift, analysis, explanations, selected, onSele
         </GlassPanel>
         {feature && <GlassPanel title={feature.feature}><FeatureDetail feature={feature} reference={reference} current={current} explanation={explanations.find((e) => e.source === `drift.features.${feature.feature}`)} /></GlassPanel>}
       </div>
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <GlassPanel title="Schema changes">
           {drift.schema_changes.length ? <ul className="space-y-2.5">{drift.schema_changes.map((c) => <li key={`${c.kind}${c.column}`} className="flex items-start gap-3"><SeverityBadge severity={c.severity} /> <span>{c.message}</span></li>)}</ul> : <p className="text-soft">The columns and their types are the same in both datasets.</p>}
         </GlassPanel>

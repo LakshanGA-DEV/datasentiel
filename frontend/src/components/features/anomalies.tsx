@@ -34,7 +34,7 @@ export function AnomalyWorkspace({ anomalies: a }: { anomalies: Anomalies }) {
           ]} />
         </GlassPanel>
       )}
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <GlassPanel title="Detected rows">
           <FilterBar>
             <select className="field !w-auto" aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value)}><option value="">All methods</option>{a.by_method.map((m) => <option key={m.method} value={m.method}>{METHOD[m.method]}</option>)}</select>

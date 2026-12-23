@@ -80,7 +80,7 @@ export function ProfileWorkspace({ profile, selected, onSelect }: { profile: Pro
   return (
     <div className="space-y-5">
       <GlassPanel title="Dataset"><DatasetFacts profile={profile} /></GlassPanel>
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <GlassPanel title="Columns">
           <FilterBar>
             <SearchInput className="min-w-[170px] flex-1" label="Find a column" value={search} onChange={setSearch} />
@@ -103,7 +103,7 @@ export function ProfileWorkspace({ profile, selected, onSelect }: { profile: Pro
       </div>
       {profile.observations.length > 0 && (
         <GlassPanel title="Observations" hint="Things worth knowing. Observations never fail a dataset; only contracts and policies do.">
-          <ul className="grid gap-x-8 gap-y-2 text-soft md:grid-cols-2">{profile.observations.map((o) => <li key={`${o.code}${o.column}`}>{o.message}</li>)}</ul>
+          <ul className="grid grid-cols-1 gap-x-8 gap-y-2 text-soft md:grid-cols-2">{profile.observations.map((o) => <li key={`${o.code}${o.column}`}>{o.message}</li>)}</ul>
         </GlassPanel>
       )}
       {profile.class_distribution && (

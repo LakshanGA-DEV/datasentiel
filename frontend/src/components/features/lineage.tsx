@@ -85,7 +85,7 @@ export function LineageGraph({ graph, height = 520 }: { graph: Lineage; height?:
   const relations = node ? graph.edges.filter((e) => e.source === node.id || e.target === node.id) : [];
   const name = (id: string) => graph.nodes.find((n) => n.id === id)?.label ?? id;
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
       <GlassPanel bodyClassName="!p-0" aria-label="Lineage graph">
         <div style={{ height }} className="overflow-hidden rounded-[18px]">
           <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.16, maxZoom: 1 }} minZoom={0.2} maxZoom={1.6} className="dark" nodesConnectable={false} deleteKeyCode={null}

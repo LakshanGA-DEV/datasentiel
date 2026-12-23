@@ -79,7 +79,7 @@ function Uploaded({ result }: { result: Upload }) {
           {version.ingest.malformed_examples.length > 0 && <p className="mt-3 text-[14px] text-soft">First affected lines: {version.ingest.malformed_examples.slice(0, 8).map((e) => `${e.line} (${e.found} of ${e.expected} fields)`).join(", ")}.</p>}
         </GlassPanel>
       )}
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <GlassPanel title="Detected columns">
           <DataTable caption="Detected columns" rows={version.ingest.columns} rowKey={(c) => c.name} maxHeight={380} columns={[
             { key: "n", header: "Column", cell: (c) => <span className="font-medium">{c.name}</span> },
@@ -162,7 +162,7 @@ export default function UploadPage() {
   return (
     <>
       <PageHeader title="Upload a dataset" description="The file is checked, hashed and profiled on your own server. It is never executed and never sent to another service." back={{ href: "/datasets", label: "All datasets" }} />
-      <form onSubmit={send} className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
+      <form onSubmit={send} className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
         <div className="min-w-0 space-y-5">
           <DropZone file={file} preview={preview} onFile={(f) => void choose(f)} limits={limits.data} disabled={busy} />
           {problem && <InlineError message={problem} />}

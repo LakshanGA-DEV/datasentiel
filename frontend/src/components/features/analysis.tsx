@@ -284,7 +284,7 @@ export function Explanations({ items }: { items: Explanation[] }) {
             <span className="flex-1 font-medium">{e.headline}</span>
             <span aria-hidden className="text-soft transition-transform group-open:rotate-90">›</span>
           </summary>
-          <div className="grid gap-5 pb-1 pt-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 pb-1 pt-4 md:grid-cols-3">
             {([["Observed", e.observed], ["Possible causes, not verified", e.possible_causes], ["Next steps", e.next_steps]] as const).filter(([, list]) => list.length).map(([title, list]) => (
               <div key={title}>
                 <h4 className="mb-1.5 text-[13.5px] font-semibold text-gold">{title}</h4>

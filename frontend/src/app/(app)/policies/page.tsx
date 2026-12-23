@@ -53,12 +53,12 @@ function PolicyEditor({ policy }: { policy: Policy }) {
   const share = (label: string, key: "max_duplicate_fraction" | "max_anomalous_fraction") => number(label, +((body[key] ?? 0) * 100).toFixed(6), (v) => set({ [key]: (v ?? 0) / 100 }), { min: 0, max: 100, step: "any" });
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
-      <div className="grid gap-5 2xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 2xl:grid-cols-2">
         <GlassPanel title="Failed contract rules" hint="What a failed rule does depends on its severity.">
           <ul className="divide-y divide-holo/12">{SEVERITIES.map((s) => <li key={s} className="flex items-center justify-between gap-4 py-2.5"><SeverityBadge severity={s} /><ActionPicker label={`${s} rule fails`} disabled={!canEdit} value={(body.severity_actions?.[s] ?? "ignore") as Action} onChange={(a) => set({ severity_actions: { ...body.severity_actions, [s]: a } })} /></li>)}</ul>
         </GlassPanel>
         <GlassPanel title="Quality thresholds">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {number("Block below score", body.min_score_block, (v) => set({ min_score_block: v ?? 0 }), { min: 0, max: 100, step: "any" })}
             {number("Warn below score", body.min_score_warn, (v) => set({ min_score_warn: v ?? 0 }), { min: 0, max: 100, step: "any" })}
             {number("Block above drifted share, %", body.max_significant_share == null ? null : +(body.max_significant_share * 100).toFixed(4), (v) => set({ max_significant_share: v === null ? null : v / 100 }), { min: 0, max: 100, step: "any", placeholder: "Off" }, "Empty: not used.")}
@@ -67,10 +67,10 @@ function PolicyEditor({ policy }: { policy: Policy }) {
           </div>
         </GlassPanel>
         <GlassPanel title="Conditions" hint="Drift is not a failure by itself. You decide what it means for a release." className="2xl:col-span-2">
-          <ul className="grid gap-x-10 lg:grid-cols-2">{CONDITIONS.map((c) => <li key={c.key} className="flex items-center justify-between gap-4 border-b border-holo/12 py-2.5"><span><span className="font-medium">{c.label}</span><span className="block text-[13.5px] text-soft">{c.help}</span></span><ActionPicker label={c.label} disabled={!canEdit} value={body[c.key] as Action} onChange={(a) => set({ [c.key]: a })} /></li>)}</ul>
+          <ul className="grid grid-cols-1 gap-x-10 lg:grid-cols-2">{CONDITIONS.map((c) => <li key={c.key} className="flex items-center justify-between gap-4 border-b border-holo/12 py-2.5"><span><span className="font-medium">{c.label}</span><span className="block text-[13.5px] text-soft">{c.help}</span></span><ActionPicker label={c.label} disabled={!canEdit} value={body[c.key] as Action} onChange={(a) => set({ [c.key]: a })} /></li>)}</ul>
         </GlassPanel>
         <GlassPanel title="Dimensions" hint="Weights are relative. A minimum blocks on its own, even when the overall score is high." className="2xl:col-span-2">
-          <div className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-8 gap-y-3 lg:grid-cols-2">
             {DIMENSIONS.map((d) => (
               <div key={d} className="grid grid-cols-[1fr_40px_1fr] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[1fr_96px_44px_96px]">
                 <span className="max-sm:col-span-3">{sentence(d)}</span>

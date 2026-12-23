@@ -45,7 +45,7 @@ export default function ReportPage() {
       </GlassPanel>
       <Tabs label="Report sections" value={params.get("tab") ?? "summary"} onChange={(t) => setParams({ tab: t === "summary" ? null : t })} tabs={tabs}>
         <TabPanel value="summary">
-          <div className="grid gap-5 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
             <GlassPanel title={`Blocking violations (${decision.blocking.length})`} className={decision.blocking.length ? undefined : "self-start"}><Findings items={decision.blocking} empty="Nothing blocks this dataset." /></GlassPanel>
             <GlassPanel title={`Warnings (${decision.warnings.length})`} className={decision.warnings.length ? undefined : "self-start"}><Findings items={decision.warnings} empty="No warnings." /></GlassPanel>
             <GlassPanel title="Score breakdown" hint="The overall score is the sum of the points. Weights of dimensions without evidence are spread over the others." className="xl:col-span-2"><DimensionBars detailed scores={scores} /></GlassPanel>
@@ -58,7 +58,7 @@ export default function ReportPage() {
         {drift && <TabPanel value="drift"><DriftWorkspace drift={drift} analysis={a} explanations={r.explanations} /></TabPanel>}
         {anomalies && <TabPanel value="anomalies"><AnomalyWorkspace anomalies={anomalies} /></TabPanel>}
         <TabPanel value="provenance">
-          <div className="grid gap-5 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <GlassPanel title="What this decision rests on">
               <Facts columns="grid-cols-1" items={[
                 ["Dataset", `${a.dataset.dataset_name} v${a.dataset.number}`],

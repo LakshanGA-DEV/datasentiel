@@ -104,7 +104,7 @@ export default function DatasetPage() {
       <AnalysisDialog open={!!dialog} onOpenChange={(open) => !open && setDialog(null)} datasetId={d.id} versionId={versionId} kind={dialog ?? "full"} onStarted={(a) => router.push(`/reports/${a.id}`)} />
       <Tabs label="Dataset sections" value={tab} onChange={(t) => setParams({ tab: t === "overview" ? null : t })} tabs={TABS}>
         <TabPanel value="overview">
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
             <div className="min-w-0 space-y-5">
               <GlassPanel title="Quality">
                 {quality.analysis?.result ? (

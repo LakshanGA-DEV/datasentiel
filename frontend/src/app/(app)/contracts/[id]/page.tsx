@@ -100,7 +100,7 @@ function Editor({ contract }: { contract: Contract | null }) {
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
       <GlassPanel>
-        <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr_1fr_auto] lg:items-start">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.4fr_1fr_auto] lg:items-start">
           <Field label="Name">{(p) => <input {...p} disabled={!canEdit} className="field" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />}</Field>
           <Field label="Description">{(p) => <input {...p} disabled={!canEdit} className="field" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />}</Field>
           <Field label="What changed">{(p) => <input {...p} disabled={!canEdit} className="field" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />}</Field>
@@ -108,7 +108,7 @@ function Editor({ contract }: { contract: Contract | null }) {
         </div>
         {save.error && <InlineError message={save.error.message} />}
       </GlassPanel>
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)]">
         <GlassPanel title={plural(rules.length, "rule")} actions={<input type="search" className="field !min-h-9 !w-44" placeholder="Find a rule" aria-label="Find a rule" value={search} onChange={(e) => setSearch(e.target.value)} />}>
           <div className="space-y-6">
             {RULE_GROUPS.map((group) => {
@@ -165,7 +165,7 @@ function History({ id }: { id: string }) {
         <ul className="divide-y divide-holo/12">{items.map((v) => (
           <li key={v.id} className="py-3">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1"><span className="font-semibold">v{v.number}</span><span className="flex-1 text-soft">{v.note || "No note"}</span><span className="text-soft">{plural(v.body.rules.length, "rule")}, {dateTime(v.created_at)}</span><button className="btn btn-ghost btn-sm" aria-expanded={shown === v.id} onClick={() => setShown(shown === v.id ? null : v.id)}>{shown === v.id ? "Hide" : "Show"} rules</button></div>
-            {shown === v.id && <ul className="mt-3 grid gap-x-8 gap-y-1 text-[14.5px] text-soft md:grid-cols-2">{v.body.rules.map((r) => <li key={r.id}>{describeRule(r)}</li>)}</ul>}
+            {shown === v.id && <ul className="mt-3 grid grid-cols-1 gap-x-8 gap-y-1 text-[14.5px] text-soft md:grid-cols-2">{v.body.rules.map((r) => <li key={r.id}>{describeRule(r)}</li>)}</ul>}
           </li>
         ))}</ul>
       )}</Loaded>

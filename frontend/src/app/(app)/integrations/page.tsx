@@ -23,7 +23,7 @@ export default function IntegrationsPage() {
   return (
     <>
       <PageHeader title="Integrations" description="Ways to run DataSentinel outside this window. All of them use the same API and leave the same records." actions={<Link href="/developer" className="btn btn-primary">Open the developer toolkit</Link>} />
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <GlassPanel title="Available">
           <ul className="divide-y divide-holo/12">{ITEMS.map(({ icon: Icon, name, text }) => <li key={name} className="flex items-start gap-4 py-4 first:pt-1"><Icon aria-hidden size={27} strokeWidth={1.5} className="mt-0.5 shrink-0 text-holo" /><div><h3 className="font-semibold">{name}</h3><p className="text-soft">{text}</p></div></li>)}</ul>
         </GlassPanel>

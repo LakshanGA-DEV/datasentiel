@@ -65,7 +65,7 @@ function Drift({ data }: { data: Overview }) {
     <GlassPanel title="Drift overview" hint="The numeric feature that changed most in the latest comparison."
       actions={d && <Link href={`/drift?analysis=${d.analysis.id}`} className="btn btn-ghost btn-sm">Investigate <ArrowRight size={14} /></Link>}>
       {d ? (
-        <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_212px]">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_212px]">
           {feature ? (
             <div className="min-w-0">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{feature.feature}</span><SeriesLegend reference={`Reference (v${d.analysis.reference?.number})`} current={`Current (v${d.analysis.dataset.number})`} /></div>
@@ -128,12 +128,12 @@ export default function CommandCenter() {
           </div>
           {total === 0 ? <FirstSteps /> : (
             <>
-              <div className="grid gap-5 xl:grid-cols-2"><Health data={data} /><Drift data={data} /></div>
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-2"><Health data={data} /><Drift data={data} /></div>
               <section aria-label="Latest run">
                 <Workflow analysis={latestRun} />
                 <p className="mt-2 text-[13.5px] text-soft">{latestRun ? <>Latest run: <Link className="underline" href={`/reports/${latestRun.id}`}>{latestRun.dataset.dataset_name} v{latestRun.dataset.number}</Link>, {ago(latestRun.created_at)}.</> : "No analysis has run yet."}</p>
               </section>
-              <div className="grid gap-5 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
                 <GlassPanel title="Recent analyses" actions={<Link href="/reports" className="btn btn-ghost btn-sm">View all <ArrowRight size={14} /></Link>}>
                   <AnalysesTable compact rows={data.recent.slice(0, 6)} empty={<EmptyState title="No analyses yet" action={canEdit && <button className="btn btn-primary" onClick={() => setOpen(true)}>New analysis</button>}>Profiling runs by itself after each upload. Start an analysis to get a decision.</EmptyState>} />
                 </GlassPanel>
@@ -141,7 +141,7 @@ export default function CommandCenter() {
                   {data.trend.length ? <QualityTrend points={data.trend} onSelect={(id) => router.push(`/reports/${id}`)} height={258} /> : <EmptyState title="No scores in this period">Choose a longer time range or run an analysis.</EmptyState>}
                 </GlassPanel>
               </div>
-              <div className="grid gap-5 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
                 <GlassPanel title="Score distribution" hint="Latest score of each evaluated dataset.">
                   <ul className="space-y-2.5">
                     {data.score_buckets.toReversed().map((b) => {
