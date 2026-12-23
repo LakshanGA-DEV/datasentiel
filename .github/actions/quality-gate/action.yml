@@ -1,0 +1,70 @@
+name: DataSentinel quality gate
+description: Check a dataset with DataSentinel and fail the job when it must not be used.
+
+inputs:
+  url:
+    description: Address of the DataSentinel server.
+    required: true
+  api-key:
+    description: API key with the editor role. Store it as a secret.
+    required: true
+  dataset:
+    description: Dataset name or id.
+    required: true
+  file:
+    description: File to upload as a new version. Leave empty to check the latest version on the server.
+    default: ""
+  contract:
+    description: Contract name or id. Defaults to the contract attached to the dataset.
+    default: ""
+  policy:
+    description: Quality policy name or id. Defaults to the policy attached to the dataset.
+    default: ""
+  reference:
+    description: Reference version number. Defaults to the baseline of the dataset.
+    default: ""
+  fail-on-warning:
+    description: Set to "true" to fail on WARNING as well as on BLOCK.
+    default: "false"
+  timeout:
+    description: Seconds to wait for the analysis.
+    default: "900"
+
+outputs:
+  status:
+    description: PASS, WARNING or BLOCK. Empty when no decision was reached.
+    value: ${{ steps.gate.outputs.status }}
+  score:
+    description: Quality score from 0 to 100.
+    value: ${{ steps.gate.outputs.score }}
+  analysis-id:
+    description: Id of the analysis on the server.
+    value: ${{ steps.gate.outputs.analysis-id }}
+  report:
+    description: Path of the Markdown report.
+    value: ${{ steps.gate.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the command line
+      shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/datasentinel"
+        "$RUNNER_TEMP/datasentinel/bin/pip" install --quiet "$GITHUB_ACTION_PATH/../../../sdk"
+
+    # Inputs reach the script as environment variables, never as script text.
+    - name: Check the dataset
+      id: gate
+      shell: bash
+      env:
+        DATASENTINEL_URL: ${{ inputs.url }}
+        DATASENTINEL_API_KEY: ${{ inputs.api-key }}
+        DATASET: ${{ inputs.dataset }}
+        FILE: ${{ inputs.file }}
+        CONTRACT: ${{ inputs.contract }}
+        POLICY: ${{ inputs.policy }}
+        REFERENCE: ${{ inputs.reference }}
+        FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
+        TIMEOUT: ${{ inputs.timeout }}
+      run: bash "$GITHUB_ACTION_PATH/gate.sh"

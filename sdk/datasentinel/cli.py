@@ -64,7 +64,9 @@ def _exit_code(status: str | None, fail_on_warning: bool) -> int:
 def _print_decision(decision: Decision) -> None:
     score = "no score" if decision.quality_score is None else f"quality score {decision.quality_score:.1f}"
     print(f"{_paint(decision.status, decision.status)}  {score}  {decision.summary}")
-    for title, findings in (("Blocking", decision.blocking), ("Warnings", decision.warnings)):
+    for title, findings in (
+        ("Blocking", decision.blocking), ("Warnings", decision.warnings), ("Ignored by the policy", decision.ignored),
+    ):  # fmt: skip
         if findings:
             print(f"\n{title}:")
             for finding in findings:

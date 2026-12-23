@@ -10,6 +10,7 @@ of single petals. The random seed is fixed, so the output is reproducible.
 
 from __future__ import annotations
 
+import itertools
 import math
 import sys
 from pathlib import Path
@@ -332,7 +333,7 @@ def blossom(layer: Layer, tips: list, per_tip: int, size: float, radius: float, 
 def ledge(layer: Layer, points: list[tuple[float, float]], jag: float, rim: str = "#ff9a78") -> None:
     """A rocky bank with a lit edge, tufts of grass and fallen petals."""
     outline = []
-    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+    for (x0, y0), (x1, y1) in itertools.pairwise(points):
         n = max(2, int(math.hypot(x1 - x0, y1 - y0) / 16))
         for i in range(n):
             t = i / n
@@ -365,7 +366,7 @@ def ledge(layer: Layer, points: list[tuple[float, float]], jag: float, rim: str 
         ink.fill()
     ink.restore()
     colour = [float(v) for v in rgb(rim)]
-    for (x0, y0), (x1, y1) in zip(outline, outline[1:]):
+    for (x0, y0), (x1, y1) in itertools.pairwise(outline):
         ink.set_source_rgba(*colour, float(rng.uniform(0.25, 0.8)))
         ink.set_line_width(rng.uniform(0.8, 2.6))
         ink.move_to(x0, y0)

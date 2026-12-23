@@ -1,0 +1,17 @@
+# A contract kept in version control next to the data it describes.
+#   datasentinel contract-push examples/ci/customers.contract.yaml
+name: customers_ci
+description: What the churn model needs from the customer table.
+rules:
+  - { id: rows, type: row_count, min: 3000, severity: high }
+  - { id: id.present, type: required_column, column: customer_id, severity: critical }
+  - { id: id.unique, type: primary_key, columns: [customer_id], severity: critical }
+  - { id: age.type, type: column_type, column: age, expected: integer, severity: critical }
+  - { id: age.range, type: value_range, column: age, min: 18, max: 100, severity: high }
+  - { id: income.missing, type: null_limit, column: income, max_fraction: 0.02, severity: high }
+  - { id: income.range, type: value_range, column: income, min: 0, severity: high }
+  - id: region.known
+    type: allowed_values
+    column: region
+    values: [north, south, east, west, central]
+    severity: medium

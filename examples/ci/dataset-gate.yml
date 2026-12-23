@@ -1,0 +1,29 @@
+# Copy to .github/workflows/ in the repository that holds your data.
+name: Dataset quality gate
+
+on:
+  pull_request:
+    paths: ["data/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: gate
+        uses: LakshanGA-DEV/datasentiel/.github/actions/quality-gate@main
+        with:
+          url: ${{ secrets.DATASENTINEL_URL }}
+          api-key: ${{ secrets.DATASENTINEL_API_KEY }}
+          dataset: customers
+          file: data/train.csv
+          contract: customers_ci
+          # Without a reference there is no drift check, unless the dataset has a baseline.
+          reference: "1"
+
+      # Reached only when the gate did not block.
+      - run: echo "Quality score ${{ steps.gate.outputs.score }}"

@@ -1,0 +1,99 @@
+# Usage:
+#   cp .env.example .env    and set POSTGRES_PASSWORD
+#   docker compose up --build --wait
+#   open http://localhost:3000
+
+name: datasentinel
+
+x-server: &server
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: datasentinel-server
+  environment: &environment
+    DS_DATABASE_URL: postgresql+psycopg://datasentinel:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/datasentinel
+    DS_REDIS_URL: redis://redis:6379/0
+    DS_ALLOW_REGISTRATION: ${DS_ALLOW_REGISTRATION:-true}
+    DS_COOKIE_SECURE: ${DS_COOKIE_SECURE:-false}
+    DS_MAX_UPLOAD_MB: ${DS_MAX_UPLOAD_MB:-200}
+    DS_JOB_TIMEOUT_SECONDS: ${DS_JOB_TIMEOUT_SECONDS:-1800}
+    DS_LOG_LEVEL: ${DS_LOG_LEVEL:-INFO}
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: datasentinel
+      POSTGRES_DB: datasentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datasentinel -d datasentinel"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Holds rate-limit counters and wake-up signals only, so nothing is persisted.
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *server
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *server
+    volumes: ["data:/data"]
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  worker:
+    <<: *server
+    command: ["python", "-m", "app.worker"]
+    volumes: ["data:/data"]
+    stop_grace_period: 30s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    build:
+      context: frontend
+      args: { API_INTERNAL_URL: "http://api:8000" }
+    image: datasentinel-web
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/login').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  data:

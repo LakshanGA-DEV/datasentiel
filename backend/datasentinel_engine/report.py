@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from .gate import Finding, GateDecision
 from .pipeline import AnalysisResult
 from .types import Model
 
@@ -22,6 +23,14 @@ class ReportContext(Model):
     policy: str
     engine_version: str
     analysed_at: str
+
+
+def _sections(d: GateDecision) -> list[tuple[str, list[Finding]]]:
+    return [
+        ("Blocking violations", d.blocking),
+        ("Warnings", d.warnings),
+        ("Noted, but ignored by the policy", d.ignored),
+    ]
 
 
 def _cell(value: Any) -> str:
@@ -51,7 +60,7 @@ def to_markdown(result: AnalysisResult, context: ReportContext) -> str:
     ]
     if s.warning:
         lines += [f"> {s.warning}", ""]
-    for title, findings in (("Blocking violations", d.blocking), ("Warnings", d.warnings)):
+    for title, findings in _sections(d):
         if findings:
             lines += [f"## {title}", ""]
             lines += _table(
@@ -150,7 +159,7 @@ def to_html(result: AnalysisResult, context: ReportContext) -> str:
     ]
     if s.warning:
         parts.append(f'<p class="note">{e(s.warning)}</p>')
-    for title, findings in (("Blocking violations", d.blocking), ("Warnings", d.warnings)):
+    for title, findings in _sections(d):
         if findings:
             parts.append(
                 f"<h2>{title}</h2>"

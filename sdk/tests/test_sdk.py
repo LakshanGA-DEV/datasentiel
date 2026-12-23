@@ -180,6 +180,9 @@ def test_cli_journey(run, files):
     assert "age_range" in run("contract-pull", "production_contract")[1]
 
     assert run("validate", "customers", "--contract", "production_contract")[0] == 0
+    # Without a reference the gate can pass, but it must say what it did not look at.
+    code, out, _ = run("gate", "customers", "--contract", "production_contract")
+    assert (code, "Ignored by the policy" in out, "No reference dataset was compared." in out) == (0, True, True)
     code, out, _ = run(
         "gate", "customers", "--file", files / "good.csv", "--reference", 1, "--contract", "production_contract"
     )

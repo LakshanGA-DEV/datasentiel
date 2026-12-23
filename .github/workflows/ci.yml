@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Engine, API, SDK (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: datasentinel
+          POSTGRES_PASSWORD: datasentinel # throwaway database of this job
+          POSTGRES_DB: datasentinel_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U datasentinel" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/pyproject.toml
+      - name: Install
+        run: |
+          pip install --require-hashes -r backend/requirements.lock
+          pip install -e "backend[dev]" -e sdk pip-audit
+      - name: Lint
+        run: |
+          ruff check scripts benchmarks examples
+          (cd backend && ruff check .)
+          (cd sdk && ruff check .)
+      - name: Types
+        run: |
+          (cd backend && mypy app datasentinel_engine)
+          (cd sdk && mypy datasentinel)
+      - name: Backend tests
+        working-directory: backend
+        run: pytest --cov=app --cov=datasentinel_engine --cov-report=term
+      - name: SDK and command line tests
+        run: pytest sdk/tests
+      - name: Migrations match the models
+        working-directory: backend
+        env:
+          DS_DATABASE_URL: postgresql+psycopg://datasentinel:datasentinel@localhost:5432/datasentinel_test
+        run: alembic upgrade head && alembic check
+      - name: Known vulnerabilities
+        run: pip-audit --disable-pip --require-hashes -r backend/requirements.lock
+
+  web:
+    name: Web application
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run: { working-directory: frontend }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  stack:
+    name: Containers, quality gate action and browser journey
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the stack the way the README says
+        run: |
+          cp .env.example .env
+          sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
+          docker compose up --build --wait --wait-timeout 180
+          docker compose ps
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Create a workspace and a contract
+        run: |
+          key="$(python scripts/new_workspace.py http://localhost:3000)"
+          echo "::add-mask::$key"
+          echo "DATASENTINEL_API_KEY=$key" >> "$GITHUB_ENV"
+          echo "DATASENTINEL_URL=http://localhost:3000" >> "$GITHUB_ENV"
+          pip install --quiet ./sdk
+          export DATASENTINEL_API_KEY="$key" DATASENTINEL_URL=http://localhost:3000
+          datasentinel contract-push examples/ci/customers.contract.yaml
+          datasentinel upload sample_data/customers_v1_reference.csv --name customers --target churned
+
+      - name: Gate, healthy data
+        id: healthy
+        uses: ./.github/actions/quality-gate
+        with:
+          url: ${{ env.DATASENTINEL_URL }}
+          api-key: ${{ env.DATASENTINEL_API_KEY }}
+          dataset: customers
+          file: sample_data/customers_v2_healthy.csv
+          contract: customers_ci
+          reference: "1"
+          fail-on-warning: "true"
+
+      - name: Gate, drifted data
+        id: drifted
+        uses: ./.github/actions/quality-gate
+        with:
+          url: ${{ env.DATASENTINEL_URL }}
+          api-key: ${{ env.DATASENTINEL_API_KEY }}
+          dataset: customers
+          file: sample_data/customers_v3_drifted.csv
+          contract: customers_ci
+          reference: "1"
+
+      - name: Gate, broken data (must fail)
+        id: broken
+        continue-on-error: true
+        uses: ./.github/actions/quality-gate
+        with:
+          url: ${{ env.DATASENTINEL_URL }}
+          api-key: ${{ env.DATASENTINEL_API_KEY }}
+          dataset: customers
+          file: sample_data/customers_v4_broken.csv
+          contract: customers_ci
+          reference: "1"
+
+      - name: The gate decided as expected
+        run: |
+          echo "healthy=${{ steps.healthy.outputs.status }} drifted=${{ steps.drifted.outputs.status }} broken=${{ steps.broken.outputs.status }} (${{ steps.broken.outcome }})"
+          test "${{ steps.healthy.outputs.status }}" = PASS
+          test "${{ steps.drifted.outputs.status }}" = WARNING
+          test "${{ steps.broken.outputs.status }}" = BLOCK
+          test "${{ steps.broken.outcome }}" = failure
+          python examples/python/train_with_gate.py sample_data/customers_v2_healthy.csv
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Browser journey
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run e2e
+
+      - name: Data survives a restart
+        run: |
+          docker compose restart api worker web
+          docker compose up --wait --wait-timeout 120
+          datasentinel datasets | tee /dev/stderr | grep -q customers
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --tail 200
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-traces
+          path: frontend/test-results

@@ -1,0 +1,12 @@
+**/.git
+**/node_modules
+**/.next
+**/__pycache__
+**/*.egg-info
+**/.env
+**/.env.*
+**/.venv
+**/tests
+**/test-results
+backend/data
+docs

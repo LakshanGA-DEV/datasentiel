@@ -95,6 +95,7 @@ class Decision:
     analysis_id: str
     decision_hash: str
     raw: dict[str, Any] = field(repr=False)
+    ignored: list[Finding] = field(default_factory=list, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -110,7 +111,7 @@ class Decision:
 
         return cls(
             d["status"], d["quality_score"], d["summary"], findings("blocking"), findings("warnings"),
-            findings("passed"), data["analysis_id"], d["decision_hash"], data,
+            findings("passed"), data["analysis_id"], d["decision_hash"], data, findings("ignored"),
         )  # fmt: skip
 
 
