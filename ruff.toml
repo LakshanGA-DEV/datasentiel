@@ -5,3 +5,7 @@ target-version = "py312"
 [lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[lint.per-file-ignores]
+# These put the repository on the import path first.
+"benchmarks/*" = ["E402"]
