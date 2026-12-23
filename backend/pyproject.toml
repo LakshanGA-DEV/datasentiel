@@ -1,0 +1,66 @@
+[project]
+name = "datasentinel-server"
+version = "1.0.0"
+description = "DataSentinel analysis engine, API and worker"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Lakshan G A" }]
+dependencies = [
+  "alembic~=1.20",
+  "argon2-cffi~=25.1",
+  "fastapi~=0.168",
+  "numpy~=2.5",
+  "pandas~=3.1",
+  "psycopg[binary]~=3.3",
+  "pyarrow~=27.0",
+  "pydantic~=2.14",
+  "pydantic-settings~=2.16",
+  "python-multipart~=0.0.37",
+  "pyyaml~=6.0",
+  "redis~=8.2",
+  "scikit-learn~=1.10",
+  "scipy~=1.18",
+  "sqlalchemy~=2.1",
+  "uvicorn~=0.58",
+]
+
+[project.optional-dependencies]
+dev = ["httpx~=0.29", "hypothesis~=6.177", "mypy~=2.5", "pandas-stubs", "pytest~=9.1", "pytest-cov", "ruff~=0.17", "types-PyYAML"]
+
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*", "datasentinel_engine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", ".."]
+filterwarnings = ["error::RuntimeWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "RUF", "PT"]
+ignore = ["E501", "RUF001", "RUF002", "RUF012", "S101", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+disallow_subclassing_any = false
+plugins = ["pydantic.mypy"]
+disallow_any_generics = false
+warn_return_any = false
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*", "scipy.*", "sklearn.*"]
+# No usable type information: treat as Any instead of guessing.
+follow_imports = "skip"
+ignore_missing_imports = true

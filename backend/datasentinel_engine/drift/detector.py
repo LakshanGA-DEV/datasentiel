@@ -1,0 +1,522 @@
+"""Feature-by-feature comparison of two datasets and its classification.
+
+How a feature is classified (see docs/DRIFT_DETECTION.md):
+
+1. Fewer than ``min_samples`` usable values on either side: insufficient evidence.
+2. Is the change *detectable*? The primary test (KS for numbers, chi-square
+   for categories) must reject after Benjamini-Hochberg correction.
+3. Is the change *large enough to matter*? PSI or the normalised Wasserstein
+   distance must pass a configured threshold, and PSI must also exceed what
+   sampling noise alone would produce.
+
+Both are needed. A detectable but tiny change is reported as "no significant
+drift" with a note, and a large but undetectable one as "potential drift".
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
+
+from ..ingestion.table import ColumnData, Table
+from ..schema import SchemaChange, compare_schemas
+from ..types import LogicalType, Model, Severity, clip_text, finite
+from . import metrics
+from .config import DriftConfig
+
+OTHER = "(other)"
+
+
+class DriftClass(StrEnum):
+    NONE = "no_significant_drift"
+    POTENTIAL = "potential_drift"
+    SIGNIFICANT = "significant_drift"
+    INSUFFICIENT = "insufficient_evidence"
+
+
+_SEVERITY = {
+    DriftClass.NONE: Severity.INFORMATIONAL,
+    DriftClass.POTENTIAL: Severity.MEDIUM,
+    DriftClass.SIGNIFICANT: Severity.HIGH,
+    DriftClass.INSUFFICIENT: Severity.LOW,
+}
+
+
+class StatTest(Model):
+    name: str
+    statistic: float | None
+    p_value: float | None
+    #: P-value after Benjamini-Hochberg correction over all compared features.
+    q_value: float | None = None
+    method: str
+    degrees_of_freedom: int | None = None
+    applicable: bool = True
+    limitation: str
+
+
+class Missingness(Model):
+    reference_fraction: float
+    current_fraction: float
+    difference: float
+    difference_low: float
+    difference_high: float
+    p_value: float
+    q_value: float | None = None
+    classification: DriftClass
+
+
+class Distribution(Model):
+    """Both samples on the same bins, for plotting. Shares sum to 1 per side."""
+
+    kind: Literal["histogram", "categories"]
+    edges: list[float] | None = None
+    labels: list[str] | None = None
+    reference: list[float]
+    current: list[float]
+
+
+class FeatureDrift(Model):
+    feature: str
+    role: Literal["feature", "label"]
+    kind: Literal["numeric", "categorical"]
+    treated_as_discrete: bool = False
+    classification: DriftClass
+    severity: Severity
+    reference_size: int
+    current_size: int
+    psi: float | None = None
+    psi_noise_floor: float | None = None
+    js_divergence: float | None = None
+    wasserstein: float | None = None
+    wasserstein_normalized: float | None = None
+    tests: list[StatTest] = []
+    summary: dict[str, float | None] = {}
+    unseen_categories: list[str] = []
+    unseen_fraction: float = 0.0
+    vanished_categories: list[str] = []
+    missingness: Missingness
+    distribution: Distribution | None = None
+    reasons: list[str] = []
+
+    @property
+    def effect(self) -> str:
+        """The effect sizes in one phrase, for gate messages."""
+        parts = [f"PSI {self.psi:.3f}"] if self.psi is not None else []
+        if self.wasserstein_normalized is not None:
+            parts.append(f"moved {self.wasserstein_normalized:.2f} σ")
+        return ", ".join(parts)
+
+
+class NotCompared(Model):
+    """A column whose values are not comparable. Its missing share still is."""
+
+    column: str
+    reason: str
+    missingness: Missingness
+
+
+class DriftResult(Model):
+    classification: DriftClass
+    compared_features: int
+    significant_features: list[str]
+    potential_features: list[str]
+    insufficient_features: list[str]
+    drifted_share: float
+    label_shift: DriftClass | None
+    schema_changes: list[SchemaChange]
+    missingness_drift: list[str]
+    features: list[FeatureDrift]
+    not_compared: list[NotCompared]
+    reference_rows: int
+    current_rows: int
+
+    def missingness_by_column(self) -> list[tuple[str, Missingness]]:
+        """Every shared column, including those whose values are not comparable."""
+        return [(f.feature, f.missingness) for f in self.features] + [
+            (n.column, n.missingness) for n in self.not_compared
+        ]
+
+
+@dataclass
+class _Work:
+    """A feature between measuring (per column) and classifying (all columns)."""
+
+    result: FeatureDrift
+    p_value: float | None = None
+    primary: StatTest | None = None
+    effect_notes: list[str] = field(default_factory=list)
+
+
+_KS_NOTE = (
+    "Assumes independent rows. Tied values make the p-value conservative. "
+    "Less sensitive to changes in the tails than in the centre."
+)
+_CHI_NOTE = "Assumes independent rows and expected counts of at least 5 in most cells."
+
+
+def _percent(value: float) -> str:
+    return f"{value:.1%}"
+
+
+def _missingness(reference: ColumnData, current: ColumnData) -> Missingness:
+    n, m = len(reference), len(current)
+    a, b = int(reference.missing.sum()), int(current.missing.sum())
+    _, p_value = metrics.two_proportion_z(a, n, b, m)
+    low, high = metrics.newcombe_interval(a, n, b, m)
+    return Missingness(
+        reference_fraction=a / n, current_fraction=b / m, difference=b / m - a / n,
+        difference_low=low, difference_high=high, p_value=p_value, classification=DriftClass.NONE,
+    )  # fmt: skip
+
+
+def _plot_histogram(reference: np.ndarray, current: np.ndarray) -> Distribution:
+    pooled_low = min(np.quantile(reference, 0.005), np.quantile(current, 0.005))
+    pooled_high = max(np.quantile(reference, 0.995), np.quantile(current, 0.995))
+    if pooled_low == pooled_high:
+        pooled_low, pooled_high = min(reference.min(), current.min()), max(reference.max(), current.max())
+    if pooled_low == pooled_high:
+        pooled_low, pooled_high = pooled_low - 0.5, pooled_high + 0.5
+    bins = int(np.clip(np.sqrt(min(len(reference), len(current))), 8, 32))
+    edges = np.linspace(pooled_low, pooled_high, bins + 1)
+    # Values beyond the plotted range are counted in the first and last bin.
+    shares = [
+        (np.histogram(np.clip(v, pooled_low, pooled_high), bins=edges)[0] / len(v)).tolist()
+        for v in (reference, current)
+    ]
+    return Distribution(kind="histogram", edges=edges.tolist(), reference=shares[0], current=shares[1])
+
+
+def _measure_numeric(work: _Work, reference: np.ndarray, current: np.ndarray, config: DriftConfig) -> None:
+    result = work.result
+    n, m = len(reference), len(current)
+    edges = metrics.reference_bins(reference, config.bins)
+    counts_a, counts_b = metrics.bin_counts(reference, edges), metrics.bin_counts(current, edges)
+    result.psi = metrics.population_stability_index(counts_a, counts_b)
+    result.psi_noise_floor = metrics.psi_noise_floor(len(counts_a), n, m)
+    result.js_divergence = metrics.jensen_shannon_divergence(counts_a, counts_b)
+    result.wasserstein = finite(metrics.wasserstein_distance(reference, current))
+    # A constant reference has no spread of its own; use the pooled spread.
+    spread = float(reference.std(ddof=1)) or float(np.concatenate([reference, current]).std(ddof=1))
+    result.wasserstein_normalized = finite((result.wasserstein or 0.0) / spread) if spread > 0 else 0.0
+
+    statistic = metrics.ks_statistic(reference, current)
+    p_value, method = metrics.ks_p_value(statistic, n, m)
+    work.primary = StatTest(
+        name="Kolmogorov–Smirnov", statistic=statistic, p_value=p_value, method=method, limitation=_KS_NOTE
+    )
+    result.tests = [work.primary]
+    work.p_value = p_value
+
+    difference, low, high = metrics.mean_difference_interval(reference, current)
+    q1, median, q3 = np.quantile(reference, [0.25, 0.5, 0.75])
+    result.summary = {
+        "reference_mean": finite(reference.mean()),
+        "current_mean": finite(current.mean()),
+        "mean_difference": finite(difference),
+        "mean_difference_low": finite(low),
+        "mean_difference_high": finite(high),
+        "reference_median": finite(median),
+        "current_median": finite(np.median(current)),
+        "reference_std": finite(reference.std(ddof=1)),
+        "current_std": finite(current.std(ddof=1)),
+        "reference_q1": finite(q1),
+        "reference_q3": finite(q3),
+        "reference_share_above_q3": finite(np.mean(reference > q3)),
+        "current_share_above_q3": finite(np.mean(current > q3)),
+        "reference_share_below_q1": finite(np.mean(reference < q1)),
+        "current_share_below_q1": finite(np.mean(current < q1)),
+    }
+    result.distribution = _plot_histogram(reference, current)
+
+
+def _rare_categories(counts_a: np.ndarray, counts_b: np.ndarray) -> np.ndarray:
+    """Categories to pool so that the chi-square approximation holds.
+
+    Takes every category whose expected count in the smaller sample is below
+    5, then the next smallest ones until the pool itself reaches 5.
+    """
+    n, m = counts_a.sum(), counts_b.sum()
+    expected = (counts_a + counts_b) / (n + m) * min(n, m)
+    pooled: np.ndarray = expected < 5
+    if pooled.any():
+        for position in np.argsort(expected, kind="stable"):
+            if expected[pooled].sum() >= 5 or (~pooled).sum() <= 1:
+                break
+            pooled[position] = True
+    return pooled
+
+
+def _measure_categorical(work: _Work, reference: pd.Series, current: pd.Series, config: DriftConfig) -> None:
+    """``reference`` and ``current`` map each category to its count."""
+    result = work.result
+    n, m = int(reference.sum()), int(current.sum())
+    unseen = current[~current.index.isin(reference.index)]
+    result.unseen_categories = [str(clip_text(v, 60)) for v in unseen.index[:20]]
+    result.unseen_fraction = float(unseen.sum() / m)
+    result.vanished_categories = [
+        str(clip_text(v, 60)) for v in reference.index[~reference.index.isin(current.index)][:20]
+    ]
+
+    combined = pd.DataFrame({"a": reference, "b": current}).fillna(0)
+    combined["total"] = combined["a"] / n + combined["b"] / m
+    combined = combined.sort_values("total", ascending=False, kind="stable")
+    head = combined.head(config.max_categories)
+    counts_a, counts_b = head["a"].to_numpy(), head["b"].to_numpy()
+    labels = [str(clip_text(v, 60)) for v in head.index]
+    if len(combined) > len(head):
+        rest = combined.iloc[len(head) :]
+        counts_a, counts_b = np.append(counts_a, rest["a"].sum()), np.append(counts_b, rest["b"].sum())
+        labels.append(OTHER)
+
+    pooled = _rare_categories(counts_a, counts_b)
+    grouped_a, grouped_b = counts_a, counts_b
+    if pooled.any():
+        grouped_a = np.append(counts_a[~pooled], counts_a[pooled].sum())
+        grouped_b = np.append(counts_b[~pooled], counts_b[pooled].sum())
+
+    result.psi = metrics.population_stability_index(grouped_a, grouped_b)
+    result.psi_noise_floor = metrics.psi_noise_floor(len(grouped_a), n, m)
+    result.js_divergence = metrics.jensen_shannon_divergence(counts_a, counts_b)
+    test = metrics.chi_square_homogeneity(grouped_a, grouped_b)
+    usable = test.degrees_of_freedom == 0 or test.assumptions_met
+    work.primary = StatTest(
+        name="Chi-square homogeneity",
+        statistic=test.statistic,
+        p_value=test.p_value if usable else None,
+        degrees_of_freedom=test.degrees_of_freedom,
+        method="Pearson, rare categories pooled" if pooled.any() else "Pearson",
+        applicable=usable,
+        limitation=_CHI_NOTE
+        if usable
+        else f"Not used: the smallest expected count is {test.min_expected:.1f}, too low for this test.",
+    )
+    result.tests = [work.primary]
+    work.p_value = work.primary.p_value
+
+    top = list(range(min(len(labels), 15)))
+    result.distribution = Distribution(
+        kind="categories",
+        labels=[labels[i] for i in top] + ([OTHER] if len(labels) > 15 else []),
+        reference=[float(counts_a[i] / n) for i in top]
+        + ([float(counts_a[15:].sum() / n)] if len(labels) > 15 else []),
+        current=[float(counts_b[i] / m) for i in top] + ([float(counts_b[15:].sum() / m)] if len(labels) > 15 else []),
+    )
+
+
+def _comparable(reference: ColumnData, current: ColumnData, config: DriftConfig) -> str | None:
+    """Why this pair of columns cannot be compared, if it cannot."""
+    a, b = reference.logical_type, current.logical_type
+    if reference.schema.all_missing or current.schema.all_missing:
+        return "One side has no values at all."
+    if LogicalType.UNSUPPORTED in (a, b):
+        return "The column type is not supported."
+    if a is not b and not (a.is_numeric and b.is_numeric):
+        return f"The type changed from {a.value} to {b.value}, so the values are not comparable."
+    if a is LogicalType.DATETIME:
+        return "Dates move forward by nature. Use a freshness rule instead."
+    if a is LogicalType.STRING:
+        for column in (reference, current):
+            present = int(column.usable.sum())
+            if present > 100 and column.distinct_count() > config.identifier_ratio * present:
+                return "Almost every value is different (identifier or free text)."
+    if a is LogicalType.INTEGER and b is LogicalType.INTEGER:
+        dense = []
+        for column in (reference, current):
+            values = column.numeric[column.usable]
+            distinct = column.distinct_count()
+            # Allow some repeats: an identifier with duplicates is still an identifier.
+            dense.append(
+                len(values) > 100
+                and distinct >= config.identifier_ratio * len(values)
+                and values.max() - values.min() + 1 <= 1.5 * distinct
+            )
+        if all(dense):
+            return "The values are consecutive row numbers or identifiers."
+    return None
+
+
+def _measure(reference: ColumnData, current: ColumnData, role: str, config: DriftConfig) -> _Work:
+    numeric = reference.logical_type.is_numeric
+    result = FeatureDrift(
+        feature=reference.name,
+        role="label" if role == "label" else "feature",
+        kind="numeric" if numeric else "categorical",
+        classification=DriftClass.NONE,
+        severity=Severity.INFORMATIONAL,
+        reference_size=0,
+        current_size=0,
+        missingness=_missingness(reference, current),
+    )
+    work = _Work(result)
+    if numeric:
+        a = reference.numeric[reference.usable]
+        b = current.numeric[current.usable]
+        a, b = a[np.isfinite(a)], b[np.isfinite(b)]
+        result.reference_size, result.current_size = len(a), len(b)
+        if min(len(a), len(b)) < config.min_samples:
+            return work
+        distinct = np.union1d(np.unique(a), np.unique(b))
+        if len(distinct) <= config.discrete_max_unique:
+            result.treated_as_discrete = True
+            counts = [
+                pd.Series({f"{v:g}": int(c) for v, c in zip(*np.unique(x, return_counts=True), strict=True)})
+                for x in (a, b)
+            ]
+            _measure_categorical(work, counts[0], counts[1], config)
+            result.wasserstein = finite(metrics.wasserstein_distance(a, b))
+            result.summary = {"reference_mean": finite(a.mean()), "current_mean": finite(b.mean())}
+        else:
+            _measure_numeric(work, a, b, config)
+    else:
+        counts_a, counts_b = reference.value_counts, current.value_counts
+        result.reference_size, result.current_size = int(counts_a.sum()), int(counts_b.sum())
+        if min(result.reference_size, result.current_size) < config.min_samples:
+            return work
+        _measure_categorical(work, counts_a, counts_b, config)
+    return work
+
+
+def _classify(work: _Work, config: DriftConfig) -> None:
+    result = work.result
+    if min(result.reference_size, result.current_size) < config.min_samples:
+        result.classification = DriftClass.INSUFFICIENT
+        result.reasons = [
+            f"Only {result.reference_size:,} reference and {result.current_size:,} current values are usable; "
+            f"at least {config.min_samples:,} are needed on each side."
+        ]
+        result.severity = _SEVERITY[result.classification]
+        return
+
+    psi = result.psi or 0.0
+    floor = result.psi_noise_floor or 0.0
+    distance = result.wasserstein_normalized or 0.0
+    reasons: list[str] = []
+    level = 0
+    for name, value, minor, major, credible in (
+        ("PSI", psi, config.psi_potential, config.psi_significant, psi > floor),
+        (
+            "Normalised Wasserstein distance", distance,
+            config.wasserstein_potential, config.wasserstein_significant, True,
+        ),
+    ):  # fmt: skip
+        if value >= minor and credible:
+            reached = 2 if value >= major else 1
+            level = max(level, reached)
+            limit = major if reached == 2 else minor
+            reasons.append(f"{name} is {value:.3f}, at or above the configured threshold of {limit:g}.")
+        elif value >= minor:
+            reasons.append(
+                f"{name} is {value:.3f}, but sampling noise alone can reach {floor:.3f} with samples of this size."
+            )
+    if result.unseen_fraction >= config.unseen_potential and result.unseen_fraction > 0:
+        level = max(level, 1)
+        reasons.append(
+            f"{_percent(result.unseen_fraction)} of current values belong to categories the reference never had."
+        )
+
+    q_value = work.primary.q_value if work.primary else None
+    if q_value is None:
+        # No valid test: a visible effect stays "potential", never "significant".
+        result.classification = DriftClass.POTENTIAL if level else DriftClass.INSUFFICIENT
+        reasons.append("No hypothesis test applies to these counts, so the change cannot be confirmed statistically.")
+    elif q_value <= config.alpha:
+        result.classification = [DriftClass.NONE, DriftClass.POTENTIAL, DriftClass.SIGNIFICANT][level]
+        reasons.append(f"The change is statistically detectable (adjusted p = {_p(q_value)}).")
+        if level == 0:
+            reasons.append("Its size is below every configured threshold, so it is not treated as drift.")
+    else:
+        result.classification = DriftClass.POTENTIAL if level == 2 else DriftClass.NONE
+        reasons.append(f"The change is not statistically detectable (adjusted p = {_p(q_value)}).")
+    result.severity = _SEVERITY[result.classification]
+    result.reasons = reasons
+
+
+def _p(value: float) -> str:
+    return "< 0.0001" if value < 0.0001 else f"{value:.4f}"
+
+
+def _classify_missingness(columns: list[tuple[str, Missingness]], config: DriftConfig) -> list[str]:
+    adjusted = metrics.benjamini_hochberg(np.array([missing.p_value for _, missing in columns]))
+    drifted = []
+    for (name, missing), q_value in zip(columns, adjusted, strict=True):
+        missing.q_value = float(q_value)
+        size = abs(missing.difference)
+        if q_value <= config.alpha and size >= config.missingness_potential:
+            missing.classification = (
+                DriftClass.SIGNIFICANT if size >= config.missingness_significant else DriftClass.POTENTIAL
+            )
+            drifted.append(name)
+    return drifted
+
+
+def compare_tables(
+    reference: Table,
+    current: Table,
+    config: DriftConfig | None = None,
+    target_column: str | None = None,
+) -> DriftResult:
+    config = config or DriftConfig()
+    works: list[_Work] = []
+    skipped: list[NotCompared] = []
+    for name in reference.column_names:
+        if not current.has(name):
+            continue
+        a, b = reference.load(name), current.load(name)
+        reason = _comparable(a, b, config)
+        if reason:
+            skipped.append(NotCompared(column=name, reason=reason, missingness=_missingness(a, b)))
+            continue
+        works.append(_measure(a, b, "label" if name == target_column else "feature", config))
+
+    tested = [w for w in works if w.p_value is not None]
+    adjusted = metrics.benjamini_hochberg(np.array([w.p_value for w in tested]))
+    for work, q_value in zip(tested, adjusted, strict=True):
+        assert work.primary is not None
+        work.primary.q_value = float(q_value)
+    for work in works:
+        _classify(work, config)
+    missingness = _classify_missingness(
+        [(w.result.feature, w.result.missingness) for w in works] + [(n.column, n.missingness) for n in skipped], config
+    )
+
+    features = [w.result for w in works if w.result.role == "feature"]
+    label = next((w.result for w in works if w.result.role == "label"), None)
+
+    def names(kind: DriftClass) -> list[str]:
+        return [f.feature for f in features if f.classification is kind]
+
+    significant, potential, insufficient = (
+        names(DriftClass.SIGNIFICANT), names(DriftClass.POTENTIAL), names(DriftClass.INSUFFICIENT)
+    )  # fmt: skip
+    if significant:
+        overall = DriftClass.SIGNIFICANT
+    elif potential:
+        overall = DriftClass.POTENTIAL
+    elif not features or len(insufficient) == len(features):
+        overall = DriftClass.INSUFFICIENT
+    else:
+        overall = DriftClass.NONE
+    evaluated = len(features) - len(insufficient)
+    results: list[Any] = sorted(
+        (w.result for w in works),
+        key=lambda f: (f.severity.rank, -(f.psi or 0.0), f.feature),
+    )
+    return DriftResult(
+        classification=overall,
+        compared_features=len(features),
+        significant_features=significant,
+        potential_features=potential,
+        insufficient_features=insufficient,
+        drifted_share=(len(significant) + len(potential)) / evaluated if evaluated else 0.0,
+        label_shift=label.classification if label else None,
+        schema_changes=compare_schemas(reference.columns, current.columns),
+        missingness_drift=missingness,
+        features=results,
+        not_compared=skipped,
+        reference_rows=reference.num_rows,
+        current_rows=current.num_rows,
+    )

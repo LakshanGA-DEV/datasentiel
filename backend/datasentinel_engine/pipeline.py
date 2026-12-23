@@ -1,0 +1,109 @@
+"""Run the analysis stages in order and return one result object."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+
+from pydantic import Field
+
+from .anomaly import AnomalyConfig, AnomalyResult, detect_anomalies
+from .contracts.evaluator import ContractResult, evaluate_contract
+from .contracts.models import Contract
+from .drift import DriftConfig, DriftResult, compare_tables
+from .explain import Explanation, explain_all
+from .gate import GateDecision, GatePolicy, decide
+from .ingestion.service import IngestResult
+from .ingestion.table import Table
+from .profiling import DatasetProfile, profile_table
+from .scoring import QualityScore, score_quality
+from .types import Model
+
+STAGES = ("profile", "validate", "drift", "anomalies", "gate", "report")
+
+
+class AnalysisConfig(Model):
+    """Everything that can change a result, besides the data itself."""
+
+    target_column: str | None = None
+    drift: DriftConfig = Field(default_factory=DriftConfig)
+    anomalies: AnomalyConfig = Field(default_factory=AnomalyConfig)
+    run_anomalies: bool = True
+
+
+class AnalysisResult(Model):
+    ingestion: IngestResult
+    profile: DatasetProfile
+    validation: ContractResult | None = None
+    drift: DriftResult | None = None
+    anomalies: AnomalyResult | None = None
+    scores: QualityScore
+    decision: GateDecision
+    explanations: list[Explanation]
+
+
+@dataclass(frozen=True)
+class Dataset:
+    table: Table
+    ingest: IngestResult
+
+
+def run_analysis(
+    current: Dataset,
+    *,
+    as_of: datetime,
+    config: AnalysisConfig | None = None,
+    contract: Contract | None = None,
+    reference: Dataset | None = None,
+    policy: GatePolicy | None = None,
+    profile: DatasetProfile | None = None,
+    on_stage: Callable[[str], None] = lambda stage: None,
+) -> AnalysisResult:
+    """``profile`` may be passed when this version was already profiled."""
+    config = config or AnalysisConfig()
+    policy = policy or GatePolicy()
+
+    on_stage("profile")
+    if profile is None or profile.target_column != config.target_column:
+        profile = profile_table(current.table, config.target_column)
+
+    outcome = None
+    if contract is not None:
+        on_stage("validate")
+        outcome = evaluate_contract(current.table, contract, as_of)
+
+    drift = None
+    if reference is not None:
+        on_stage("drift")
+        drift = compare_tables(reference.table, current.table, config.drift, config.target_column)
+
+    anomalies = None
+    if config.run_anomalies:
+        on_stage("anomalies")
+        anomalies = detect_anomalies(
+            current.table,
+            config.anomalies,
+            exclude=set(profile.potential_identifiers),
+            violating_rows=outcome.violating_rows if outcome else None,
+        )
+
+    on_stage("gate")
+    validation = outcome.result if outcome else None
+    scores = score_quality(profile, current.ingest, outcome, drift, policy.weights)
+    decision = decide(
+        policy, profile=profile, ingest=current.ingest, score=scores,
+        contract=validation, drift=drift, anomalies=anomalies,
+    )  # fmt: skip
+
+    on_stage("report")
+    return AnalysisResult(
+        ingestion=current.ingest,
+        profile=profile,
+        validation=validation,
+        drift=drift,
+        anomalies=anomalies,
+        scores=scores,
+        decision=decision,
+        explanations=explain_all(profile, validation, drift, anomalies),
+    )
