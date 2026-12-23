@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     max_rows: int = Field(default=10_000_000, ge=1)
     max_columns: int = Field(default=1_000, ge=1)
     max_uncompressed_mb: int = Field(default=4_096, ge=1)
+    parse_block_mb: int = Field(default=8, ge=1, le=256, description="CSV files are parsed in blocks of this size.")
     concurrent_uploads: int = Field(default=2, ge=1, description="Files parsed at once by one API process.")
     max_malformed_fraction: float = Field(default=0.10, ge=0, le=1)
 
@@ -52,6 +53,7 @@ class Settings(BaseSettings):
             max_columns=self.max_columns,
             max_uncompressed_bytes=self.max_uncompressed_mb * 1024 * 1024,
             max_malformed_fraction=self.max_malformed_fraction,
+            parse_block_bytes=self.parse_block_mb * 1024 * 1024,
         )
 
 

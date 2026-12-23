@@ -235,6 +235,7 @@ def main() -> None:
         for shift in config.shifts:
             jobs += [(f"shift:{shift}", rows, FIRST_SEED + 50_000 + i, args.keep_samples) for i in range(config.shift_seeds)]
 
+    environment = describe()  # The revision that is being measured, not the one checked out at the end.
     started, samples, decisions = time.time(), [], []
     with ProcessPoolExecutor(args.workers) as pool:
         for done, (sample, judged) in enumerate(pool.map(_evaluate, jobs, chunksize=4), 1):
@@ -247,7 +248,7 @@ def main() -> None:
     pd.DataFrame(samples).to_csv(args.output / "detection_samples.csv", index=False)
     pd.DataFrame(decisions).to_csv(args.output / "detection_decisions.csv.gz", index=False, float_format="%.6g")
     meta = {"config": asdict(config), "first_seed": FIRST_SEED, "samples": len(jobs),
-            "wall_seconds": round(time.time() - started, 1), "environment": describe()}  # fmt: skip
+            "wall_seconds": round(time.time() - started, 1), "environment": environment}  # fmt: skip
     (args.output / "detection_run.json").write_text(json.dumps(meta, indent=2) + "\n")
     print(f"{len(jobs)} samples in {time.time() - started:.0f} s")
 

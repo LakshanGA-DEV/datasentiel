@@ -46,6 +46,8 @@ class IngestLimits(Model):
     max_uncompressed_bytes: int = 4 * 1024**3
     #: Refuse the file when more than this share of its rows is malformed.
     max_malformed_fraction: float = 0.10
+    #: CSV files are parsed in blocks of this size, so memory does not grow with the file.
+    parse_block_bytes: int = Field(default=8 << 20, ge=1 << 16)
 
 
 class IngestOptions(Model):
@@ -244,7 +246,7 @@ def _ingest_csv(source: Path, destination: Path, options: IngestOptions, limits:
                 source,
                 read_options=pacsv.ReadOptions(
                     use_threads=False,
-                    block_size=8 << 20,
+                    block_size=limits.parse_block_bytes,
                     column_names=names,
                     skip_rows=header_lines,
                     encoding="utf-8" if encoding == "utf-8-sig" else encoding,

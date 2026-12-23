@@ -64,6 +64,23 @@ def test_malformed_rows_are_reported_with_line_numbers(make):
     assert "only-one" not in d.ingest.model_dump_json()
 
 
+def test_block_size_never_changes_the_result(tmp_path):
+    source = tmp_path / "d.csv"
+    lines = [f'{i},"note {i}\nsecond line",{i / 7:.6f}' for i in range(12_000)]
+    lines[9_000] = "9000,too,many,fields"
+    source.write_text("id,note,value\n" + "\n".join(lines) + "\n")
+    assert source.stat().st_size > 5 * 65_536
+    results = []
+    for number, size in enumerate((65_536, 8 << 20)):
+        target = tmp_path / f"{number}.parquet"
+        limits = IngestLimits(parse_block_bytes=size)
+        results.append((ingest_file(source, "d.csv", target, limits=limits), pq.read_table(target)))
+    (small, small_table), (large, large_table) = results
+    assert small == large
+    assert small.row_count == 11_999
+    assert small_table.equals(large_table)
+
+
 def test_mostly_malformed_file_is_refused(make):
     with pytest.raises(IngestionError, match="do not have the 2 fields"):
         make("a,b\n1,2\n1,2\n1\n1\n")
