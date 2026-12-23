@@ -1,0 +1,55 @@
+{
+  "requests_per_endpoint": 60,
+  "journeys": [
+    {
+      "rows": 10000,
+      "upload_seconds": 0.11,
+      "decision_seconds": 0.85,
+      "status": "WARNING"
+    },
+    {
+      "rows": 200000,
+      "upload_seconds": 1.08,
+      "decision_seconds": 4.07,
+      "status": "WARNING"
+    }
+  ],
+  "endpoints": [
+    {
+      "endpoint": "Command center",
+      "p50_ms": 41.1,
+      "p95_ms": 42.9,
+      "kb": 14.0
+    },
+    {
+      "endpoint": "Dataset list",
+      "p50_ms": 8.6,
+      "p95_ms": 9.8,
+      "kb": 1.9
+    },
+    {
+      "endpoint": "Dataset",
+      "p50_ms": 6.8,
+      "p95_ms": 7.3,
+      "kb": 0.9
+    },
+    {
+      "endpoint": "Profile",
+      "p50_ms": 5.1,
+      "p95_ms": 5.6,
+      "kb": 23.8
+    },
+    {
+      "endpoint": "Full analysis result",
+      "p50_ms": 11.4,
+      "p95_ms": 11.8,
+      "kb": 127.9
+    },
+    {
+      "endpoint": "HTML report",
+      "p50_ms": 10.8,
+      "p95_ms": 12.0,
+      "kb": 5.5
+    }
+  ]
+}

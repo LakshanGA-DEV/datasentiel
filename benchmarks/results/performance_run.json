@@ -1,0 +1,48 @@
+{
+  "config": {
+    "sizes": [
+      [
+        "small",
+        10000
+      ],
+      [
+        "",
+        50000
+      ],
+      [
+        "medium",
+        200000
+      ],
+      [
+        "",
+        600000
+      ],
+      [
+        "large",
+        2000000
+      ]
+    ],
+    "widths": [
+      13,
+      52,
+      104
+    ],
+    "repeats": 3
+  },
+  "idle_mb": 203.4,
+  "environment": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 2,
+    "memory_gb": 7.8,
+    "system": "Linux 6.18.44-fc-v5705",
+    "python": "3.13.18",
+    "engine_commit": "691220a",
+    "packages": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "pyarrow": "27.0.0",
+      "scipy": "1.18.1",
+      "scikit-learn": "1.10.0"
+    }
+  }
+}

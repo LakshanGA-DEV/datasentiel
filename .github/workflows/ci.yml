@@ -66,6 +66,12 @@ jobs:
         env:
           DS_DATABASE_URL: postgresql+psycopg://datasentinel:datasentinel@localhost:5432/datasentinel_test
         run: alembic upgrade head && alembic check
+      - name: API reference is up to date
+        run: python scripts/make_api_reference.py --check
+      - name: Benchmarks run
+        run: |
+          python -W ignore -m benchmarks.detection --quick --output "$RUNNER_TEMP/results"
+          python -m benchmarks.performance --quick --output "$RUNNER_TEMP/results"
       - name: Known vulnerabilities
         run: pip-audit --disable-pip --require-hashes -r backend/requirements.lock
 

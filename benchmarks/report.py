@@ -179,7 +179,7 @@ def chart_sensitivity(curve: pd.DataFrame) -> None:
             line = block[block.detector == detector].sort_values("shift")
             axis.plot(line["shift"], line.rate, color=COLOURS[detector], linewidth=2, marker="o", markersize=6,
                       markeredgecolor="white", markeredgewidth=1.2, label=LABELS[detector],
-                      linestyle="--" if detector == "evidently" else "-", zorder=3 if detector == "datasentinel" else 2)  # fmt: skip
+                      linestyle=(0, (3, 3)) if detector == "evidently" else "-", zorder=3 if detector == "evidently" else 2)  # fmt: skip
         axis.set_title(f"{rows:,} rows", loc="left", color=INK, fontsize=11)
         axis.set_xlabel("Shift of the mean, in standard deviations")
         axis.set_ylim(-0.03, 1.05)
@@ -258,6 +258,9 @@ def write_detection(faults: pd.DataFrame, alarms: pd.DataFrame, curve: pd.DataFr
     meta = json.loads((RESULTS / "detection_run.json").read_text())
     config = meta["config"]
     small, large = config["rows"]
+    raw = pd.read_csv(RESULTS / "evidently_decisions.csv.gz")
+    chi = raw[(raw.kind == "clean") & (raw["rows"] == small)].groupby("unit").flagged.mean()
+    speed = samples.groupby(["kind", "rows"]).seconds.median()
     small_runs = json.loads((RESULTS / "small_samples.json").read_text())
     ours = faults[faults.detector == "datasentinel"].set_index(["rows", "fault"])
     alarm = alarms.set_index(["rows", "detector"]).rate
@@ -358,7 +361,7 @@ Smaller datasets are noisier. Clean data again, {small_runs[0]["datasets"]} data
 
 Evidently {EVIDENTLY_VERSION} uses hypothesis tests up to 1,000 rows and distances above. Its chi-square test treats the reference
 as exact and ignores that the reference is a sample too. With two samples of equal size this rejects about 31% of
-unchanged columns with five categories and 22% with three, which is what was measured (33% and 23%). At {large:,}
+unchanged columns with five categories and 22% with three. Measured here: {pct(chi["region"], 0)} for `region` (five) and {pct(chi["plan"], 0)} for `plan` (three). At {large:,}
 rows it raised no false alarm.
 
 ## Comparison on distribution changes
@@ -369,7 +372,7 @@ Recall / precision / F1. All detectors judge the same columns of the same datase
 Two things stand out. First, plain PSI does as well as DataSentinel on the categorical faults, because
 DataSentinel uses the same threshold there. What DataSentinel adds is sensitivity to numeric changes through the
 Wasserstein distance (see the next figure) and control of chance findings. Second, at {large:,} rows Evidently's defaults
-find slightly more of the weak categorical changes, with no false alarms on this data.
+find more of the weak categorical changes, with no false alarms on this data.
 
 ## How small a change is noticed
 
@@ -378,6 +381,8 @@ find slightly more of the weak categorical changes, with no false alarms on this
 ![Share of datasets flagged for each size of shift](images/benchmarks/sensitivity.svg)
 
 {table(["Shift (SD)", *(f"{LABELS[d]}, {n:,}" for n in (small, large) for d in DETECTORS)], [[f"{s:g}", *(pct(rate(n, d, s), 0) for n in (small, large) for d in DETECTORS)] for s in config["shifts"]])}
+At {large:,} rows the lines of DataSentinel and Evidently lie on top of each other: both then decide by the same Wasserstein threshold.
+
 With {large:,} rows a test alone flags a shift of 0.05 standard deviations {pct(rate(large, "unadjusted tests", 0.05), 0)} of the time. DataSentinel flags it {pct(rate(large, "datasentinel", 0.05), 0)} of
 the time: such a change is real but usually too small to matter. This is a design decision. Users who need to see tiny
 shifts must lower the effect thresholds.
@@ -396,6 +401,15 @@ Which rows with an impossible value did the statistical detectors flag?
 {table(["Injected value", "Rows", "Bad rows", "Found (recall)", "Precision"], anomaly)}
 On clean data {pct(quiet_rate[small])} of the rows are called unusual with {small:,} rows and {pct(quiet_rate[large])} with {large:,}. They are the natural tails of skewed
 columns. For this reason the default policy reports anomalies and does not act on them.
+
+## Time to a decision
+
+Median seconds from the CSV file to the finished decision, reference already loaded. Two datasets were processed at the same time on two
+cores, together with other work, so these are upper estimates. Clean measurements are in the
+[performance report](PERFORMANCE_REPORT.md).
+
+{table(["Data", f"{small:,} rows", f"{large:,} rows"], [[NAMES[k], f"{speed[(k, small)]:.2f} s", f"{speed[(k, large)]:.2f} s"] for k in ("clean", *KINDS, "multiple")])}
+A fault is found in the first analysis of the file that contains it. There is no waiting for a window of data.
 
 ## Ranking quality
 

@@ -1,0 +1,66 @@
+# Data contracts
+
+A contract is a list of rules that a dataset must meet. It is versioned: saving a change creates a new version, and old analyses keep
+pointing at the version they used.
+
+```yaml
+name: customers_ci
+description: What the churn model needs from the customer table.
+rules:
+  - { id: rows, type: row_count, min: 3000, severity: high }
+  - { id: id.unique, type: primary_key, columns: [customer_id], severity: critical }
+  - { id: age.range, type: value_range, column: age, min: 18, max: 100, severity: high }
+  - id: dates.ordered
+    type: expression
+    expression: "end_date >= start_date"
+    severity: high
+```
+
+## Rules
+
+Every rule has an `id`, a `type` and a `severity` (`critical`, `high`, `medium`, `low`, `informational`). `description` and
+`recommendation` are optional and replace the standard texts.
+
+| Type | Fields | Fails when |
+|---|---|---|
+| `required_column` | `column` | the column is missing |
+| `column_type` | `column`, `expected` | the inferred type differs, or values cannot be read as that type |
+| `null_limit` | `column`, `max_fraction` | more values are missing |
+| `value_range` | `column`, `min`, `max`, `tolerance` | values lie outside |
+| `allowed_values` | `column`, `values`, `tolerance` | other values appear |
+| `pattern` | `column`, `regex`, `tolerance` | values do not match completely (RE2 syntax) |
+| `unique` | `column` | a value repeats |
+| `primary_key` | `columns` | a combination repeats or has a gap |
+| `row_count` | `min`, `max` | the number of rows lies outside |
+| `freshness` | `column`, `max_age_hours` | the newest date is older |
+| `no_extra_columns` | `columns` | a column is not in the list |
+| `expression` | `expression`, `tolerance` | the expression is false for a row |
+
+`tolerance` is the share of rows that may break the rule, 0 by default. Missing values do not break value rules; use `null_limit` for them.
+
+A rule about a column that does not exist **fails**. It is never skipped.
+
+## Expressions
+
+```
+end_date >= start_date
+if status == 'shipped' then tracking_id is not null
+abs(total - price * quantity) < 0.01 and price > 0
+`column with spaces` in ('a', 'b')
+```
+
+Arithmetic, comparisons, `and`, `or`, `not`, `in`, `is null`, `if … then …`, and the functions `abs`, `length`, `lower`, `upper` and `trim`. Nulls
+follow SQL `CHECK`: a row fails only when the expression is *false*, not when it is unknown. There is no access to Python.
+An expression has at most 500 characters.
+
+## Ways to write one
+
+- **Draft from data:** *Contracts → New* proposes rules from a profiled version. Ranges are deliberately wide (extended by the full observed range),
+  because new data exceeds old extremes. Review the draft: it describes what *was*, not what *should be*.
+- **Editor** in the web application.
+- **As a file** in your repository: `datasentinel contract-pull name > contract.yaml` and `datasentinel contract-push contract.yaml`.
+
+## Results
+
+Each rule reports expected and actual, the number of checked and failing values, example rows, and a recommendation. Examples are limited
+to a few rows and shorten long texts.
