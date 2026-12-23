@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-#: Evaluation seeds start here. Tests and development used other seeds, and no
-#: threshold was changed after these had been looked at.
-FIRST_SEED = 910_000
+#: Evaluation seeds start here. Tests and development used other seeds. A first
+#: evaluation on seeds from 910,000 led to two corrections of the drift rule for
+#: small samples, so those seeds were retired and the results come from new ones.
+FIRST_SEED = 930_000
 
 #: Columns every detector judges. Identifiers and dates are left out for all.
 NUMERIC = ("age", "income", "tenure_months", "monthly_charges", "usage_gb", "support_calls")
