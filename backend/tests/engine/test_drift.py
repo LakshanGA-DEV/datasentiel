@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from benchmarks.generator import make_clean
 from pydantic import ValidationError
 
 from datasentinel_engine.drift import DriftConfig, compare_tables
@@ -196,6 +197,31 @@ def test_multiple_testing_correction_controls_false_alarms(compare, rng):
         corrected += any(t.q_value <= 0.05 for t in tests)
     assert raw >= 10
     assert corrected <= 3
+
+
+def test_a_large_difference_that_chance_explains_is_not_drift(compare):
+    """Small samples differ a lot by chance, so the size of a change is not enough."""
+    looked_large = 0
+    for seed in range(40):
+        rng = np.random.default_rng(seed)
+        f = feature(compare({"x": rng.normal(size=60)}, {"x": rng.normal(size=60)}))
+        if f.tests[0].q_value > 0.05:
+            assert f.classification == NONE
+            if f.wasserstein_normalized >= 0.25:
+                looked_large += 1
+                assert "by chance" in " ".join(f.reasons)
+    assert looked_large >= 3
+
+
+def test_small_clean_datasets_rarely_alarm(make):
+    alarms = 0
+    for seed in range(40):
+        a, b = (make_clean(100, np.random.default_rng([seed, side]), 1 + side * 5_000) for side in (0, 1))
+        result = compare_tables(make(a).table, make(b).table, target_column="churned")
+        assert "customer_id" in {n.column for n in result.not_compared}
+        alarms += result.classification in (POTENTIAL, SIGNIFICANT)
+    # Two families at a 5% error rate give 4 on average; more than 9 has a chance below 1%.
+    assert alarms <= 9
 
 
 def test_thresholds_are_configurable(compare, rng):

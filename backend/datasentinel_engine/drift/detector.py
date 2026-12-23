@@ -331,7 +331,7 @@ def _comparable(reference: ColumnData, current: ColumnData, config: DriftConfig)
     if a is LogicalType.STRING:
         for column in (reference, current):
             present = int(column.usable.sum())
-            if present > 100 and column.distinct_count() > config.identifier_ratio * present:
+            if present >= config.min_samples and column.distinct_count() > config.identifier_ratio * present:
                 return "Almost every value is different (identifier or free text)."
     if a is LogicalType.INTEGER and b is LogicalType.INTEGER:
         dense = []
@@ -340,7 +340,7 @@ def _comparable(reference: ColumnData, current: ColumnData, config: DriftConfig)
             distinct = column.distinct_count()
             # Allow some repeats: an identifier with duplicates is still an identifier.
             dense.append(
-                len(values) > 100
+                len(values) >= config.min_samples
                 and distinct >= config.identifier_ratio * len(values)
                 and values.max() - values.min() + 1 <= 1.5 * distinct
             )
@@ -439,8 +439,12 @@ def _classify(work: _Work, config: DriftConfig) -> None:
         if level == 0:
             reasons.append("Its size is below every configured threshold, so it is not treated as drift.")
     else:
-        result.classification = DriftClass.POTENTIAL if level == 2 else DriftClass.NONE
+        # However large it looks, a difference that chance explains is not drift.
+        # Small samples differ a lot by chance.
+        result.classification = DriftClass.NONE
         reasons.append(f"The change is not statistically detectable (adjusted p {_p(q_value)}).")
+        if level:
+            reasons.append("Samples of this size often differ this much by chance. Compare more rows to be sure.")
     result.severity = _SEVERITY[result.classification]
     result.reasons = reasons
 
