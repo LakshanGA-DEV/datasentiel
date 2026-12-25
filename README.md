@@ -5,6 +5,8 @@ answers **PASS**, **WARNING** or **BLOCK**, with the evidence behind the answer.
 
 [![CI](https://github.com/LakshanGA-DEV/datasentiel/actions/workflows/ci.yml/badge.svg)](https://github.com/LakshanGA-DEV/datasentiel/actions/workflows/ci.yml)
 
+**[See it in action](#screenshots)**: screenshots of the main pages.
+
 ![Command Center](docs/screenshots/command-center.jpg)
 
 Models rarely fail because the code broke. They fail because a column changed its unit, a join duplicated rows, or a new category
