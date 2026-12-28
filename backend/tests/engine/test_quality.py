@@ -235,3 +235,17 @@ def test_result_is_strict_json(analyse):
     frame["income"] = np.inf
     payload = analyse(frame).model_dump_json()
     json.loads(payload, parse_constant=lambda name: pytest.fail(f"{name} is not JSON"))
+
+
+def test_the_summary_says_what_to_do_first(analyse):
+    rng = np.random.default_rng(8)
+    good = analyse(make_clean(1500, rng)).summary
+    assert good[0].startswith("You can use this version. Every release condition")
+    bad = make_clean(1500, rng)
+    bad.loc[:200, "customer_id"] = bad.customer_id[0]
+    bad["monthly_charges"] = rng.permutation(bad["monthly_charges"])
+    lines = analyse(bad).summary
+    assert lines[0] == "Do not train on this version or release it yet."
+    assert any("customer_id" in line for line in lines[1:4])
+    assert any(line.startswith("Start here: ") for line in lines)
+    assert len(lines) <= 7

@@ -34,6 +34,8 @@ threshold. See [DRIFT_DETECTION.md](DRIFT_DETECTION.md).
 **Why:** with many rows every tiny change is significant, and with few rows large differences appear by chance. Either condition
 alone gives false alarms. The measurements are in [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md).
 **Cost:** weak changes below the thresholds are not reported as drift.
+**Changed in 1.1:** the false discovery rate went from 5% to 1%, and categories are also judged by the share of rows that moved. PSI alone overlooked
+a category that took 10% of the rows from a large one, and the stricter rate keeps chance findings out in return.
 
 ## 6. Missing evidence is never a pass
 
@@ -45,8 +47,9 @@ could not run is listed as such.
 
 Triggers reject changes to completed analyses, contract versions, policy versions, audit events and the content of dataset versions.
 **Why:** a report must mean the same thing next year, also when application code has a bug.
-**Cost:** correcting a record means creating a new one, and erasing data on request needs a database administrator
-(see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)).
+**Cost:** correcting a record means creating a new one.
+**Changed in 1.1:** an owner can erase a whole dataset. The deletion has to announce itself inside its own transaction, so a bug elsewhere still cannot
+delete history, and the audit log keeps the event.
 
 ## 8. An expression language of our own
 
@@ -74,3 +77,17 @@ The browser only talks to the web server, which forwards `/api`.
 Every sentence in a report is built from a computed number.
 **Why:** it works offline, costs nothing, sends no data anywhere and cannot invent a cause.
 **Cost:** the text is plain.
+
+## 12. The server proposes repairs and never makes them
+
+The repair script is text. It is written from the profile, and a person reads it and runs it on their own copy.
+**Why:** what is wrong in a dataset is a decision about its meaning. A tool that changes data in silence is what this project warns about. And the server
+never has to execute generated code.
+**Cost:** one more step for the user: run the script and upload the result as the next version.
+
+## 13. Placeholders are read as missing before a comparison
+
+When 3% of a column are 99999, its mean moves by many standard deviations although nothing drifted. Certain placeholders are therefore counted as missing
+in drift, completeness and drafted contracts, and shown under their own name everywhere.
+**Cost:** a legitimate value that looks exactly like a filler, lies apart from all others and is rare would be read as missing. The rule is strict for this reason, and the
+result always says which value was treated this way.

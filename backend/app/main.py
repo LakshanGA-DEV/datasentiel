@@ -44,7 +44,7 @@ _DOCS_POLICY = (
 _DOCS_PAGE = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>DataSentinel API</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="{_DOCS}/files/swagger-ui.css"></head>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="{_DOCS}/files/swagger-ui.css"></head>
 <body><div id="swagger-ui"></div>
 <script src="{_DOCS}/files/swagger-ui-bundle.js"></script><script src="{_DOCS}/files/start.js"></script></body></html>
 """

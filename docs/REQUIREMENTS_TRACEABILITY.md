@@ -95,7 +95,7 @@ Implementation paths are relative to `backend/` unless they start with another t
 
 | Requirement | Tests | Status |
 |---|---|---|
-| Isolation Forest, robust z, IQR, z-score where suitable | E `test_quality` | PASS |
+| Isolation Forest, robust z, IQR, z-score where suitable, on a scale that fits the column | E `test_quality`, `test_hidden_problems` | PASS |
 | Method, feature, score and rows shown | C, J | PASS |
 | Adjustable settings | J `look for anomalies with chosen methods and thresholds` | PASS |
 | Comparison with contract violations | E `test_quality` | PASS |
@@ -126,7 +126,7 @@ Implementation paths are relative to `backend/` unless they start with another t
 
 | Requirement | Evidence | Status |
 |---|---|---|
-| Ten pages, plus contracts, integrations and settings | L opens each with real data | PASS |
+| Ten pages, plus contracts, integrations, guide and settings | L opens each with real data | PASS |
 | Upload by drag, preview, progress | J (file selection), C. Dragging itself is not automated | PARTIAL |
 | Loading, empty, error states, dialogs, tooltips | C, J | PASS |
 | Desktop and phone | L on both sizes | PASS |
@@ -135,6 +135,20 @@ Implementation paths are relative to `backend/` unless they start with another t
 | Reduced motion | screenshots are taken in this mode | PASS |
 | One design system, landscape, plum and violet palette | `frontend/src/app/globals.css`, `frontend/src/components/ui`; [screenshots](screenshots) | PASS |
 | No invented data | every number comes from the API; an empty workspace shows empty states | PASS |
+
+## Added in 1.1
+
+| Feature | Where | Tests | Status |
+|---|---|---|---|
+| Broken relations between columns | `datasentinel_engine/relationships.py`, `drift/detector.py` | E `test_hidden_problems`, C, B | PASS |
+| Placeholders | `datasentinel_engine/placeholders.py` | E `test_hidden_problems`, J, B | PASS |
+| Columns that give the label away | `datasentinel_engine/leakage.py` | E `test_hidden_problems`, B | PASS |
+| Repair script | `datasentinel_engine/cleaning.py` | E `test_cleaning` runs the scripts, C, J, S | PASS |
+| History over versions | `app/services/history.py` | A `test_life_cycle`, J, S | PASS |
+| Rules from findings | `app/routers/documents.py`, `frontend/…/rules.tsx` | A `test_life_cycle`, C, J | PASS |
+| Archive, restore, erase | `app/services/erasure.py` | A `test_life_cycle`, C, J, S | PASS |
+| Plain words, first steps, guide | `explain.py`, `frontend/src/app/(app)` | E `test_quality`, C, J, L | PASS |
+| API reference without other hosts | `app/static/swagger-ui` | A `test_api_reference_loads_nothing_from_other_hosts`, J | PASS |
 
 ## API, reliability, security
 
@@ -154,16 +168,16 @@ Implementation paths are relative to `backend/` unless they start with another t
 
 | Requirement | Evidence | Status |
 |---|---|---|
-| Eleven kinds of datasets with ground truth | `benchmarks/generator.py`, B | PASS |
+| Thirteen kinds of datasets with ground truth, and faults in six real datasets | `benchmarks/generator.py`, `benchmarks/real_data.py`, B | PASS |
 | Precision, recall, F1, false and true positive rate per fault, intervals, areas under curves | B | PASS |
 | Processing time per fault type, memory | B, P | PASS |
-| Several seeds, raw results, environment | 4,200 datasets, `benchmarks/results` | PASS |
+| Several seeds, raw results, environment | 4,600 datasets, `benchmarks/results` | PASS |
 | Fair comparison with an established tool | Evidently 0.7.23 with its defaults, B | PASS |
 | Small, medium, large; time, memory, throughput, scaling | P | PASS |
 | Many users at once | – | NOT IMPLEMENTED (not measured) |
 
 ## Not implemented by decision
 
-Connectors, drift across several columns at once, alerts, projects with their own rights, deleting data in the application. They were
+Connectors, drift across more than two columns at once, alerts, projects with their own rights. They were
 classified as later work in the [product specification](PRODUCT_SPECIFICATION.md) or are listed in the
 [known limitations](KNOWN_LIMITATIONS.md).

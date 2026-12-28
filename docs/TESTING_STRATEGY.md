@@ -29,11 +29,11 @@ A test that repeats the formula of the code proves nothing. Correctness of the s
 - SciPy's separate implementations, on random samples of different sizes and with ties;
 - published examples and values worked out by hand;
 - simulation: do the error rates hold that the theory promises?
-- injected faults with known truth (the benchmark).
+- injected faults with known truth (the benchmark), in synthetic and in real data.
 
 ## Not covered
 
 - Load with many simultaneous users.
 - Browsers other than Chrome.
 - A formal accessibility audit. The browser tests check names of controls, headings, overflow and keyboard dialogs, not every WCAG criterion.
-- Upgrades between released versions; there has been one release so far.
+- An upgrade of a large installation. The migration from 1.0 is tested in both directions on stored versions, and was carried out on a database with 130 of them.

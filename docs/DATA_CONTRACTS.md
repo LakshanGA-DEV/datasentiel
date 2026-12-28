@@ -56,9 +56,14 @@ An expression has at most 500 characters.
 ## Ways to write one
 
 - **Draft from data:** *Contracts → New* proposes rules from a profiled version. Ranges are deliberately wide (extended by the full observed range),
-  because new data exceeds old extremes. Review the draft: it describes what *was*, not what *should be*.
+  because new data exceeds old extremes. Placeholders are left out of the ranges. Review the draft: it describes what *was*, not what *should be*.
+- **From a finding:** *Make this a rule* on the profile and anomaly pages opens a filled-in rule. When the contract already has a rule of
+  this kind for the column, it is replaced and not added twice.
 - **Editor** in the web application.
 - **As a file** in your repository: `datasentinel contract-pull name > contract.yaml` and `datasentinel contract-push contract.yaml`.
+- **From code:** `client.contracts.add_rule("customers_ci", {"id": "age.range", "type": "value_range", "column": "age", "min": 18, "max": 100})`.
+
+A contract has at most 5,000 rules. Archived contracts can be restored, and old versions stay readable.
 
 ## Results
 

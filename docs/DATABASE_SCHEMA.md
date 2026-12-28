@@ -31,7 +31,7 @@ erDiagram
 | `login_sessions` | SHA-256 of the session token, expiry | Token itself is never stored |
 | `api_keys` | SHA-256 of the key, visible prefix, role, expiry | Key itself is shown once |
 | `datasets` | Name, project label, target column, attached contract, policy and baseline | Name is unique among active datasets |
-| `dataset_versions` | File hash, schema fingerprint, size, ingestion record, profile, parent | One row per distinct file content and dataset |
+| `dataset_versions` | File hash, schema fingerprint, size, ingestion record, how the file was read (`reading_key`), profile, parent | One row per dataset, file content and reading options, so a file uploaded again with the right delimiter is a new version |
 | `contracts`, `policies` | Name and description | One default policy per workspace |
 | `contract_versions`, `policy_versions` | The rules or the policy as JSON, with a hash | Never change |
 | `analyses` | What was analysed with which versions and settings, status, result as JSON, decision and its hash | Never change after completion |
@@ -41,6 +41,9 @@ erDiagram
 
 ## Guarantees given by the database
 
+- **One exception:** erasing a dataset. The deletion has to switch the protection off for its own transaction with
+  `SET LOCAL datasentinel.erase = 'on'`, which only [`app/services/erasure.py`](../backend/app/services/erasure.py) does. Changing a row stays impossible even then, and the
+  audit log keeps who erased which dataset and when.
 - `analyses`: a completed row rejects `UPDATE` and `DELETE`, and a row cannot become `completed` without a result.
 - `contract_versions`, `policy_versions`, `audit_events`: every `UPDATE` and `DELETE` is rejected.
 - `dataset_versions`: the content columns (hash, number, storage key, ingestion record) cannot change. The profile can be added.
@@ -51,9 +54,15 @@ erDiagram
 ## Files
 
 Uploaded files are not in the database. `DS_DATA_DIR` holds one folder per version, `<workspace id>/<version id>/`, with the original
-file and its columnar copy. **Back up the folder and the database together.**
+file and its columnar copy. **Back up the folder and the database together.** `python -m app.cleanup` lists folders that no version points to,
+for example after a crash in the middle of an upload; `--delete` removes them.
 
 ## Migrations
+
+| Revision | Release | Change |
+|---|---|---|
+| `0001` | 1.0 | All tables and triggers |
+| `0002` | 1.1 | `reading_key`, and deletion inside an erasure |
 
 ```bash
 cd backend

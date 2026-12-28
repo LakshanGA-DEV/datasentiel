@@ -36,11 +36,18 @@ It ingests CSV and Parquet files, profiles them, validates them against a data c
 - Fault-injection benchmark, baseline comparison, performance report
 - End-to-end browser tests, Docker Compose, CI
 
+**Added in 1.1**
+
+- Broken relations between columns, placeholders, columns that give the label away, hints about personal data and typing errors
+- History of a dataset over its versions
+- Repair script, rules from findings, restoring what was archived, erasing for good
+- Reports in plain words, first steps and a guide in the application
+
 **P2 – later**
 
 - LLM-written explanations behind a provider abstraction
 - Connectors to warehouses and object stores
-- Multivariate drift, streaming monitors, alert delivery (email, Slack)
+- Drift across more than two columns at once, streaming monitors, alert delivery (email, Slack)
 - Several projects per workspace with separate permissions
 
 P2 items are **not implemented**. They are listed here so that nobody mistakes them for features.

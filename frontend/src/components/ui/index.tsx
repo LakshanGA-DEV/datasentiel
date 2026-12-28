@@ -394,7 +394,7 @@ export function Tabs({ value, onChange, tabs, children, label }: { value: string
       <RTabs.List aria-label={label} className="mb-5 flex gap-1 overflow-x-auto border-b border-holo/20">
         {tabs.map((t) => (
           <RTabs.Trigger key={t.value} value={t.value}
-            className="relative whitespace-nowrap px-4 py-2.5 font-medium text-soft transition-colors after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:rounded-full hover:text-ink data-[state=active]:text-ink data-[state=active]:after:bg-gradient-to-r data-[state=active]:after:from-magenta data-[state=active]:after:to-gold">
+            className="relative whitespace-nowrap rounded-lg px-4 py-2.5 font-medium -outline-offset-2 text-soft transition-colors after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:rounded-full hover:text-ink data-[state=active]:text-ink data-[state=active]:after:bg-gradient-to-r data-[state=active]:after:from-magenta data-[state=active]:after:to-gold">
             {t.label}
           </RTabs.Trigger>
         ))}

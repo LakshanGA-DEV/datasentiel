@@ -61,6 +61,8 @@ async function shoot(name, path, { full = false, panel, before, on = page } = {}
   await settle(on);
   if (before) {
     await before(on);
+    // The ring for keyboard users would only distract in a picture.
+    await on.evaluate(() => document.querySelector('[role="tab"]:focus')?.blur());
     await settle(on);
   }
   if (panel) {

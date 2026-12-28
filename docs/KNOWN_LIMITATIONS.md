@@ -2,15 +2,22 @@
 
 ## Analysis
 
-- **Weak categorical changes are missed.** With default thresholds about a fifth of the weak changes in categories and class balance were not
-  reported in the [benchmark](BENCHMARK_RESULTS.md). Lower `psi_potential` if they matter.
+- **Changes below the thresholds are not reported**, on purpose: less than 0.1 standard deviations, or fewer than 5% of the rows in another
+  category. Lower the thresholds if such changes matter.
+- **A recoded category can be too small to notice.** When a value already holds 95% of a column, recoding more rows to it moves few rows. In the
+  [benchmark on real data](BENCHMARK_RESULTS.md#real-datasets) these are the changes that were missed.
 - **Independent rows are assumed.** Time series, sessions and repeated measurements make the tests too eager.
-- **One column at a time.** A change in the relation between columns is not detected, except as far as Isolation Forest flags single rows.
+- **Relations are compared in pairs**, for up to 40 columns and from 200 rows. A change that shows only in three columns together is not found, and
+  neither is a relation that goes up and down again. Weak relations need thousands of rows.
 - **Small data.** Below 50 usable values per side there is no drift decision. With a few hundred rows only large changes can be shown.
 - **Free text, dates and identifiers** are profiled and can be validated, but are not compared for drift.
-- **Anomaly methods miss plausible errors**, such as −1 for an unknown age. Write a rule for those.
+- **Anomaly methods miss plausible errors**, such as an age of 34 instead of 43. Placeholders are found when they lie at the edge of a column. A
+  filler inside the normal range, such as 99 in a column that reaches 120, is not. Write a rule for those.
+- **Label leakage** is checked one column at a time. Two columns that give the label away only together are not found, and a leak that is
+  noisy (below 95%) is not either.
+- **Personal data and typing errors** are hints from patterns and spelling. They are neither complete nor certain, and they do not replace a privacy check.
 - **The score is a summary with chosen weights**, not a measured probability of anything. Read the findings.
-- **Benchmarks use synthetic data** from one generator. No claim is made about accuracy on real data.
+- **Benchmarks inject artificial faults**, into synthetic data and into six public datasets. No claim is made about accuracy on your data.
 - Drift does not say whether a model got worse. DataSentinel does not look at models.
 
 ## Files
@@ -22,9 +29,9 @@
 
 ## Product
 
-- **Data cannot be deleted in the application.** Archiving hides a dataset, but its files and history stay, because history is immutable by
-  design. Erasing data, for example for a privacy request, is a manual job for the administrator of database and storage. Do not upload
-  personal data that you may have to erase.
+- **Erasing works for whole datasets.** An owner can erase a dataset with all versions, files and analyses. Single rows or single versions cannot be
+  erased. Copies in your backups and in downloaded reports stay. Files are deleted, not overwritten on the disk.
+- **The repair script is a proposal.** It covers what the profile found. Read it and check the result before you use it.
 - **No password reset by e-mail.** The server sends no e-mail. An owner who loses the password needs an administrator.
 - **No notifications** outside the application, no scheduled checks. Use CI or cron with the command line.
 - A project is a label for grouping and not a boundary for access. Access is decided per workspace.
@@ -36,5 +43,5 @@
 
 - Not measured: many simultaneous users, very long operation, several API machines.
 - Files live in a folder shared by API and workers. Object storage is not supported.
-- There has been one release, so upgrades between versions are untested.
+- The upgrade from 1.0 to 1.1 was carried out on one database with 130 stored versions. Larger installations were not tested. Take a backup first.
 - Tested in Chrome only. No formal accessibility audit.

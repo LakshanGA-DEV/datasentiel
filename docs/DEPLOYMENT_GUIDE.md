@@ -65,6 +65,12 @@ The API sees the web server as the sender of every browser request, so all visit
 `docker compose up --scale worker=3`. Workers take different jobs. API and workers must share the data volume, which on several machines
 means a network file system. Plan memory with [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md).
 
+## Erasing data
+
+An owner erases a dataset on its page or under *Datasets → Archived*, with `client.datasets.erase(name, confirm=name)` or with
+`POST /api/v1/datasets/{id}/erasure`. Files, versions and analyses are deleted, including analyses of other datasets that were compared with it. Your
+backups are not touched. `docker compose exec api python -m app.cleanup` lists files that nothing points to.
+
 ## Watching it
 
 - `GET /healthz`: the process runs. `GET /readyz`: database and storage work; Redis is reported but not required.
@@ -77,6 +83,9 @@ git pull && docker compose up --build --wait
 ```
 
 Migrations run before the new version starts. Take a backup first.
+
+From 1.0 to 1.1: stored analyses keep their results. Profiles are calculated again with the next analysis, because they contain more. The new checks
+start with the action *warn*, so data that passed before can now get a WARNING; set them under *Quality Policies*.
 
 ## The gate in GitHub Actions
 
