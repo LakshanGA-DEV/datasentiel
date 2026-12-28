@@ -18,16 +18,16 @@
     ],
     "shift_seeds": 100
   },
-  "first_seed": 930000,
-  "samples": 4200,
-  "wall_seconds": 1228.5,
+  "first_seed": 950000,
+  "samples": 4600,
+  "wall_seconds": 2750.1,
   "environment": {
     "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
     "cores": 2,
     "memory_gb": 7.8,
-    "system": "Linux 6.18.44-fc-v5705",
+    "system": "Linux 6.18.44-fc-v5796",
     "python": "3.13.18",
-    "engine_commit": "9aa6041",
+    "engine_commit": "0821089",
     "packages": {
       "numpy": "2.5.5",
       "pandas": "3.1.2",

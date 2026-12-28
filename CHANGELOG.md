@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 – 28 December 2026
+## 1.1.0 – 29 December 2026
 
 ### Finds more
 
@@ -13,7 +13,7 @@
 
 ### Raises fewer false alarms
 
-- The false discovery rate is 1% (was 5%).
+- The false discovery rate is 1% (was 5%). Set `alpha` to 0.05 to get the old behaviour.
 - Long-tailed columns are judged for unusual values on a compressed scale.
 - Outliers in the reference no longer hide a shift, and constant columns no longer confuse Isolation Forest.
 

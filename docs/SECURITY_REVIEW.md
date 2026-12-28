@@ -53,7 +53,7 @@ No critical finding. No high or medium finding is open.
 | Data leaving the server | None. No telemetry, no external calls by API, worker, web application or documentation page | Code search; J checks that the documentation page contacts no other host |
 | Tampering with history | Database triggers; deletion only inside an erasure | `test_history_is_immutable_in_the_database`, `tests/api/test_life_cycle.py` |
 | Containers | No root, no capabilities, no new privileges; database and Redis are not published; ports on `127.0.0.1` | `docker-compose.yml`, both Dockerfiles |
-| Dependencies | Locked with hashes (Python) and with integrity values (npm) | `pip-audit`: no known vulnerabilities. `npm audit`: 0. Both on 28 December 2026 and in every CI run |
+| Dependencies | Locked with hashes (Python) and with integrity values (npm) | `pip-audit`: no known vulnerabilities. `npm audit`: 0. Both on 29 December 2026 and in every CI run |
 
 ## Your part when you run it
 

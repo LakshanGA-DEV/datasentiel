@@ -273,7 +273,9 @@ def environment_table(meta: dict[str, Any]) -> str:
     return table(["", ""], rows, left=2)
 
 
-def write_detection(faults: pd.DataFrame, alarms: pd.DataFrame, curve: pd.DataFrame, samples: pd.DataFrame) -> None:
+def write_detection(
+    decisions_: pd.DataFrame, faults: pd.DataFrame, alarms: pd.DataFrame, curve: pd.DataFrame, samples: pd.DataFrame
+) -> None:
     meta = json.loads((RESULTS / "detection_run.json").read_text())
     config = meta["config"]
     small, large = config["rows"]
@@ -332,10 +334,24 @@ def write_detection(faults: pd.DataFrame, alarms: pd.DataFrame, curve: pd.DataFr
             value = {"age": "-1", "income": "-999", "monthly_charges": "99999", "support_calls": "-5"}[column]
             anomaly.append([f"`{column}` = {value}" if rows == small else "", f"{rows:,}", f"{int(c.row_tp + c.row_fn):,}",
                             pct(c.row_tp / (c.row_tp + c.row_fn)), pct(c.row_tp / (c.row_tp + c.row_fp))])  # fmt: skip
-    quiet = samples[samples.kind == "clean"][["rows", "row_fp", "row_tn"]].groupby("rows").sum()
-    quiet_rate = (quiet.row_fp / quiet.sum(axis=1)).to_dict()
+    quiet_rate = rows_flagged(samples)[1]
 
-    weak = [ours.loc[(n, k)].recall for k in ("categorical_shift", "class_imbalance") for n in (small, large)]
+    before = pd.read_csv(BEFORE / "detection_decisions.csv.gz")
+    before_samples = pd.read_csv(BEFORE / "detection_samples.csv")
+    shared = [k for k in KINDS if k not in NEW]
+    old_total, new_total = overall(before, shared), overall(decisions_, shared)
+    old_all, new_all = overall(before, KINDS), overall(decisions_, KINDS)
+    old_rows, new_rows = rows_flagged(before_samples), rows_flagged(samples)
+    old_faults = by_fault(before)
+    old_faults = old_faults[old_faults.detector == "datasentinel"].set_index(["rows", "fault"])
+    missed = [(NAMES[k], n, ours.loc[(n, k)].recall) for k in KINDS for n in (small, large) if ours.loc[(n, k)].recall < 1]
+    missed_text = ", ".join(f"{name.lower()} {pct(r, 0)}" for name, _, r in missed)
+    assert all(n == small for _, n, _ in missed), "rewrite the summary: something was missed in the larger datasets, too"
+    relations = decisions_[(decisions_.kind == "clean") & (decisions_.fault == "broken_relation")].groupby("rows").flagged.mean()
+    real = pd.read_csv(RESULTS / "real_data.csv")
+    real_clean = real[real.kind == "clean"]
+    real_wrong = int(((real_clean.wrong_columns > 0) | (real_clean.wrong_pairs > 0)).sum())
+    real_faults = real[real.kind != "clean"]
 
     text = f"""# Benchmark results
 
@@ -345,20 +361,20 @@ def write_detection(faults: pd.DataFrame, alarms: pd.DataFrame, curve: pd.DataFr
 from the reference, drift, anomalies and the gate with its default policy. How the faults are made and how the
 numbers are computed is described in [BENCHMARK_METHODOLOGY.md](BENCHMARK_METHODOLOGY.md).
 
-These are results on **synthetic data from one generator**. They show how the detectors behave when the truth is
-known. They do not predict accuracy on your data.
+Most of this page is about **synthetic data from one generator**, where the truth is known. [Six real datasets](#real-datasets) with
+injected faults follow further down. Neither predicts accuracy on your data.
 
 ## In short
 
-- **Few false alarms.** Of {config["clean_seeds"]} clean datasets with {small:,} rows, {pct(alarm[(small, "datasentinel")])} raised a drift alarm, and
-  {pct(alarm[(large, "datasentinel")])} with {large:,} rows. Testing every column at p < 0.05 raised one on {pct(alarm[(small, "unadjusted tests")], 0)} and {pct(alarm[(large, "unadjusted tests")], 0)}.
-- **Everything found** in seven of the nine fault types at both sizes: missing values, duplicates, numeric shift, numeric spread,
-  unseen categories, schema changes and impossible values that a contract covers.
-- **Weak categorical changes are missed.** Recall is {pct(min(weak), 0)} to {pct(max(weak), 0)} for categorical shift and class imbalance. The PSI
-  threshold of 0.10 decides these cases. Lower `psi_potential` when small changes in the mix matter to you.
-- **Anomaly detection does not replace rules.** Placeholder values such as `-1` lie close to real values, and the
-  statistical detectors found almost none of them. The contract found all of them.
+- **Everything found with {large:,} rows**, all eleven fault types in {config["seeds"]} of {config["seeds"]} datasets each. With {small:,} rows the exceptions are: {missed_text}.
+- **Few false alarms.** Of {config["clean_seeds"]} clean datasets with {small:,} rows, {pct(alarm[(small, "datasentinel")])} raised a drift alarm for a column and {pct(relations[small])} one for a relation; with
+  {large:,} rows none did. Testing every column at p < 0.05 raised one on {pct(alarm[(small, "unadjusted tests")], 0)} and {pct(alarm[(large, "unadjusted tests")], 0)}.
+- **Better than release 1.0** on the same files: recall {pct(old_total["recall"])} → {pct(new_total["recall"])}, F1 {old_total["f1"]:.3f} → {new_total["f1"]:.3f} for the faults that both look for. With the two new
+  kinds of faults, F1 went from {old_all["f1"]:.3f} to {new_all["f1"]:.3f}.
+- **Placeholders are found row by row:** {pct(new_rows[0][small], 0)} of them (1.0: {pct(old_rows[0][small], 0)}), while the share of ordinary rows called unusual fell from {pct(old_rows[1][large], 2)} to {pct(new_rows[1][large], 2)}.
+- **Real data:** {pct(real_faults.found.astype(bool).mean(), 0)} of {len(real_faults):,} injected faults found, {real_wrong} false alarm{"" if real_wrong == 1 else "s"} in {len(real_clean)} comparisons without a fault.
 
+{comparison(decisions_, faults, alarms, samples)}
 ## Detection by fault type
 
 DataSentinel only. Each row compares {config["seeds"]} faulty datasets with {config["seeds"]} clean ones. Drift, missing values and invalid values are
@@ -388,10 +404,9 @@ rows it raised no false alarm.
 Recall / precision / F1. All detectors judge the same columns of the same datasets.
 
 {table(["Fault", "Rows", *(LABELS[d] for d in DETECTORS)], compare, left=1)}
-Two things stand out. First, plain PSI does as well as DataSentinel on the categorical faults, because
-DataSentinel uses the same threshold there. What DataSentinel adds is sensitivity to numeric changes through the
-Wasserstein distance (see the next figure) and control of chance findings. Second, at {large:,} rows Evidently's defaults
-find more of the weak categorical changes, with no false alarms on this data.
+With {large:,} rows DataSentinel finds every one of these changes without a false alarm. Evidently's defaults miss some of the weaker categorical ones there, and
+PSI alone misses more. With {small:,} rows PSI alone is slightly more precise on numeric columns, because DataSentinel raises a few chance alarms; in exchange PSI
+overlooks a fifth of the weak categorical changes and notices small shifts later (next figure). All detectors run with their defaults, and all of them can be tuned.
 
 ## How small a change is noticed
 
@@ -400,7 +415,7 @@ find more of the weak categorical changes, with no false alarms on this data.
 ![Share of datasets flagged for each size of shift](images/benchmarks/sensitivity.svg)
 
 {table(["Shift (SD)", *(f"{LABELS[d]}, {n:,}" for n in (small, large) for d in DETECTORS)], [[f"{s:g}", *(pct(rate(n, d, s), 0) for n in (small, large) for d in DETECTORS)] for s in config["shifts"]])}
-At {large:,} rows the lines of DataSentinel and Evidently lie on top of each other: both then decide by the same Wasserstein threshold.
+At {large:,} rows DataSentinel and Evidently behave almost alike: both then decide by the same Wasserstein threshold of 0.1.
 
 With {large:,} rows a test alone flags a shift of 0.05 standard deviations {pct(rate(large, "unadjusted tests", 0.05), 0)} of the time. DataSentinel flags it {pct(rate(large, "datasentinel", 0.05), 0)} of
 the time: such a change is real but usually too small to matter. This is a design decision. Users who need to see tiny
@@ -415,12 +430,14 @@ Duplicated records block because the drafted contract demands unique customer id
 
 ## Impossible values, row by row
 
-Which rows with an impossible value did the statistical detectors flag?
+Which rows with an impossible value did anomaly detection flag, without help from the contract?
 
 {table(["Injected value", "Rows", "Bad rows", "Found (recall)", "Precision"], anomaly)}
-On clean data {pct(quiet_rate[small])} of the rows are called unusual with {small:,} rows and {pct(quiet_rate[large])} with {large:,}. They are the natural tails of skewed
-columns. For this reason the default policy reports anomalies and does not act on them.
+On clean data {pct(quiet_rate[small], 2)} of the rows are called unusual with {small:,} rows and {pct(quiet_rate[large], 2)} with {large:,}. They are the natural tails of
+skewed columns, and they are most of the other rows flagged here. The four injected values are typical fillers or lone negatives at the edge of a column. Wrong values that look
+like all others are not found this way.
 
+{real_section()}
 ## Time to a decision
 
 Median seconds from the CSV file to the finished decision, reference already loaded. Two datasets were processed at the same time on two
@@ -442,11 +459,12 @@ evidence, not a ranking by score alone.
 
 ## Limits of this benchmark
 
-- One generator, thirteen columns, independent rows. No seasonality, no correlated changes, no free text.
+- One generator, thirteen columns, independent rows. No seasonality and no free text. The real datasets are wider and messier, but their faults are injected, too.
 - Every faulty dataset has a clearly defined fault. Real incidents are messier.
 - The size of the injected faults is a choice. Weaker faults give lower recall; the sensitivity curve shows how.
 - Reference and current data have the same size.
 - The contract is drafted from clean data of the same generator, which is favourable for the invalid-value results.
+- The generator, the faults and the detector have the same author. Faults that did not come to my mind are not in here.
 
 ## Environment
 
@@ -460,13 +478,23 @@ python -m benchmarks.detection --keep-samples /tmp/samples
 # Evidently needs an environment of its own, see benchmarks/evidently_baseline.py
 /tmp/evidently/bin/python benchmarks/evidently_baseline.py /tmp/samples
 python -m benchmarks.small_samples
+python -m benchmarks.real_data
+
+# release 1.0 on the same files
+git worktree add /tmp/release-1.0 afbe644
+export DS_BENCHMARK_ENGINE=/tmp/release-1.0/backend
+python -m benchmarks.detection --no-shifts --output benchmarks/results/release-1.0
+python -m benchmarks.real_data --output benchmarks/results/release-1.0
+
+unset DS_BENCHMARK_ENGINE
 python -m benchmarks.report
 ```
 
 Raw data: [`detection_decisions.csv.gz`](../benchmarks/results/detection_decisions.csv.gz) (one row per judgement),
 [`detection_samples.csv`](../benchmarks/results/detection_samples.csv) (one per dataset),
 [`detection_summary.csv`](../benchmarks/results/detection_summary.csv) and
-[`detection_summary.json`](../benchmarks/results/detection_summary.json).
+[`detection_summary.json`](../benchmarks/results/detection_summary.json), [`real_data.csv`](../benchmarks/results/real_data.csv) and, for release 1.0, the
+folder [`release-1.0`](../benchmarks/results/release-1.0).
 """
     (DOCS / "BENCHMARK_RESULTS.md").write_text(text, encoding="utf-8")
 
@@ -550,12 +578,17 @@ def real_section() -> str:
         clean.append(cells)
     wrong = [int(((d[d.kind == "clean"].wrong_columns > 0) | (d[d.kind == "clean"].wrong_pairs > 0)).sum()) for d in (old, now)]
     total = int((now.kind == "clean").sum())
+    lost = now[(now.kind == "categorical_shift") & ~now.found.astype(bool)].dataset.value_counts()
+    where = " and ".join(f"`{name}` ({count})" for name, count in lost.items())
     return f"""## Real datasets
 
 Six public datasets, each split at random into a reference and a current part of up to {meta["rows"]:,} rows. The two parts differ only by chance, so
 **every reported drift is a false alarm**. Then one fault was put into the current part. No contract was used. {meta["samples"]:,} comparisons for each release.
 
 {table(["Fault", "Comparisons", "Found by 1.0", "Found by 1.1", "95% interval, %"], rows)}
+The categorical shifts that 1.1 missed are all in {where}. There one value already holds most of the rows. Recoding more rows to it changes
+few of them, sometimes fewer than the threshold of 5%.
+
 Without a fault, release 1.0 raised a false alarm in {wrong[0]} of {total} comparisons and release 1.1 in {wrong[1]}:
 
 {table(["Dataset", "Rows", "Columns", "False alarms, 1.0", "1.1", "Rows called unusual, 1.0", "1.1"], clean)}
@@ -594,7 +627,8 @@ def write_performance(runs: pd.DataFrame) -> None:
 <!-- Written by `python -m benchmarks.report`. Do not edit by hand. -->
 
 Measured with `python -m benchmarks.performance` on a small two-core cloud machine. Each run is a fresh process, repeated
-{meta["config"]["repeats"]} times. Every row is analysed: nothing is sampled or cut off without saying so.
+{meta["config"]["repeats"]} times. Every row counts in the profile, the contract, drift per column and anomalies. Relations between columns
+use at most 50,000 rows and the check for label leakage 20,000, evenly spaced over the file.
 
 ## Analysis engine
 
@@ -630,7 +664,15 @@ Response times, {latency["requests_per_endpoint"]} requests each:
 Concurrent load was not measured.
 
 """
-    text += f"""## What this means in practice
+    speed = json.loads((RESULTS / "release_speed.json").read_text())
+    seconds = pd.DataFrame(speed["runs"]).groupby("engine").seconds.median()
+    text += f"""## Compared with release 1.0
+
+{speed["rows"]:,} rows, both engines in turns on the same files, {len(speed["runs"]) // 2} runs each, median: {seconds["1.0.0"]:.1f} s for 1.0 and {seconds["1.1.0"]:.1f} s for 1.1, which is
+{seconds["1.1.0"] / seconds["1.0.0"] - 1:.0%} more. The time goes into the new checks for relations, placeholders and label leakage. Single runs on this machine differ by up to
+{pd.DataFrame(speed["runs"]).groupby("engine").seconds.agg(lambda v: v.max() / v.min() - 1).max():.0%}, so times measured on different days must not be compared.
+
+## What this means in practice
 
 - The default upload limit is 200 MB and 10 million rows. {biggest:,} rows with 13 columns ({files[biggest]:g} MB) took {totals.loc[biggest, "median"]:.0f} s and {memory[biggest] / 1024:.1f} GB here.
   Larger files were not measured.
@@ -645,6 +687,7 @@ Concurrent load was not measured.
 
 ```bash
 python -m benchmarks.performance
+python -m benchmarks.release_speed /tmp/release-1.0/backend
 DATASENTINEL_API_KEY=... python -m benchmarks.api_latency http://localhost:8000
 python -m benchmarks.report
 ```
@@ -669,7 +712,7 @@ def main() -> None:
     (RESULTS / "detection_summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     chart_sensitivity(curve)
     chart_false_alarms(alarms)
-    write_detection(faults, alarms, curve, samples)
+    write_detection(decisions, faults, alarms, curve, samples)
     if (RESULTS / "performance_runs.csv").exists():
         runs = pd.read_csv(RESULTS / "performance_runs.csv")
         chart_scaling(runs)
