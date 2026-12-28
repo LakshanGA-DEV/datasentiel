@@ -44,4 +44,5 @@
 - Not measured: many simultaneous users, very long operation, several API machines.
 - Files live in a folder shared by API and workers. Object storage is not supported.
 - The upgrade from 1.0 to 1.1 was carried out on one database with 130 stored versions. Larger installations were not tested. Take a backup first.
-- Tested in Chrome only. No formal accessibility audit.
+- Tested in Chrome only. An automatic check (axe, WCAG 2.2 AA) passes on every page, on desktop and phone. It covers only a part of accessibility; there was no
+  test with a screen reader.

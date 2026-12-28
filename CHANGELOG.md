@@ -25,6 +25,7 @@
 - Archive, restore and erase for good
 - Reports and decisions in plain words, first steps, a guide, linkable tabs
 - An API reference that works offline
+- Every page passes the automatic WCAG 2.2 AA check of axe, and the browser tests repeat it
 - SDK and command line: `history`, `clean`, `add_rule`, `restore`, `erase`
 - A fifth version of the sample customers, with a broken relation and a leaked label
 

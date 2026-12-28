@@ -60,7 +60,7 @@ function NavList({ narrow, onNavigate }: { narrow?: boolean; onNavigate?: () => 
 
 function Brand({ narrow }: { narrow?: boolean }) {
   return (
-    <Link href="/" className={cx("relative flex items-center gap-3 px-5 pb-6 pt-6", narrow && "justify-center px-0")} aria-label="DataSentinel, Command Center">
+    <Link href="/" className={cx("relative flex items-center gap-3 px-5 pb-6 pt-6", narrow && "justify-center px-0")}>
       <Mark size={narrow ? 34 : 38} />
       {!narrow && (
         <span>
@@ -68,6 +68,7 @@ function Brand({ narrow }: { narrow?: boolean }) {
           <span className="block text-[13px] text-soft">Data reliability platform</span>
         </span>
       )}
+      <span className="sr-only">{narrow ? "DataSentinel, Command Center" : "Command Center"}</span>
     </Link>
   );
 }

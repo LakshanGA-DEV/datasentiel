@@ -28,6 +28,8 @@ DOCS = ROOT / "docs"
 IMAGES = DOCS / "images" / "benchmarks"
 DETECTION_COLUMNS = [*NUMERIC, *CATEGORICAL]
 EVIDENTLY_VERSION = "0.7.23"
+#: The same files, judged by the engine of release 1.0.
+BEFORE = RESULTS / "release-1.0"
 
 DETECTORS = ["datasentinel", "unadjusted tests", "PSI only", "evidently"]
 LABELS = {
@@ -37,12 +39,15 @@ LABELS = {
 SHIFTS = ["numeric_shift", "numeric_spread", "categorical_shift", "unseen_category", "class_imbalance"]
 KINDS = [
     "missing_spike", "duplicate_rows", "numeric_shift", "numeric_spread", "categorical_shift",
-    "unseen_category", "schema_change", "class_imbalance", "invalid_values",
+    "unseen_category", "schema_change", "class_imbalance", "invalid_values", "broken_relation", "leaked_label",
 ]  # fmt: skip
+#: Faults that release 1.0 did not look for.
+NEW = ["broken_relation", "leaked_label"]
 NAMES = {
     "missing_spike": "Missing-value spike", "duplicate_rows": "Duplicate records", "numeric_shift": "Numeric shift",
     "numeric_spread": "Numeric spread", "categorical_shift": "Categorical shift", "unseen_category": "Unseen category",
     "schema_change": "Schema change", "class_imbalance": "Class imbalance", "invalid_values": "Invalid values",
+    "broken_relation": "Broken relation", "leaked_label": "Leaked label",
     "multiple": "Three faults at once", "clean": "No fault",
 }  # fmt: skip
 
@@ -89,6 +94,20 @@ def score(rows: pd.DataFrame) -> dict[str, Any]:
         out["roc_auc"] = float(roc_auc_score(actual, values))
         out["pr_auc"] = float(average_precision_score(actual, values))
     return out
+
+
+def overall(decisions: pd.DataFrame, kinds: list[str]) -> dict[str, float]:
+    """All judgements of DataSentinel in one count, built like ``by_fault``."""
+    ours = decisions[decisions.detector == "datasentinel"]
+    total = np.zeros(4)
+    for _, block in ours.groupby("rows"):
+        for kind in kinds:
+            part = block[(block.fault == ("distribution" if kind in SHIFTS else kind)) & block.kind.isin([kind, "clean"])]
+            part = part[(part.kind == kind) | part.seed.isin(part.loc[part.kind == kind, "seed"].unique())]
+            a, f = part.actual.to_numpy(bool), part.flagged.to_numpy(bool)
+            total += [(a & f).sum(), (~a & f).sum(), (a & ~f).sum(), (~a & ~f).sum()]
+    tp, fp, fn, tn = total
+    return {"judgements": total.sum(), "precision": tp / (tp + fp), "recall": tp / (tp + fn), "f1": f1(tp, fp, fn), "fpr": fp / (fp + tn)}
 
 
 def load() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -450,6 +469,102 @@ Raw data: [`detection_decisions.csv.gz`](../benchmarks/results/detection_decisio
 [`detection_summary.json`](../benchmarks/results/detection_summary.json).
 """
     (DOCS / "BENCHMARK_RESULTS.md").write_text(text, encoding="utf-8")
+
+
+def rows_flagged(samples: pd.DataFrame) -> tuple[dict[int, float], dict[int, float]]:
+    """Share of placeholder rows found, and share of clean rows flagged, by number of rows."""
+    bad = samples[samples.kind == "invalid_values"].groupby("rows")[["row_tp", "row_fn"]].sum()
+    clean = samples[samples.kind == "clean"].groupby("rows")[["row_fp", "row_tn"]].sum()
+    return (bad.row_tp / bad.sum(axis=1)).to_dict(), (clean.row_fp / clean.sum(axis=1)).to_dict()
+
+
+def comparison(decisions: pd.DataFrame, faults: pd.DataFrame, alarms: pd.DataFrame, samples: pd.DataFrame) -> str:
+    """Release 1.0 and this one on the same files."""
+    old = pd.read_csv(BEFORE / "detection_decisions.csv.gz")
+    old_samples = pd.read_csv(BEFORE / "detection_samples.csv")
+    now, before = faults[faults.detector == "datasentinel"], by_fault(old)
+    before = before[before.detector == "datasentinel"].set_index(["rows", "fault"])
+    now = now.set_index(["rows", "fault"])
+    sizes = sorted(decisions["rows"].unique())
+    rows = []
+    for kind in KINDS:
+        cells = [NAMES[kind]]
+        for n in sizes:
+            a, b = before.loc[(n, kind)], now.loc[(n, kind)]
+            was = "not checked" if kind in NEW else f"{pct(a.recall, 0)} / {a.f1:.3f}"
+            cells += [was, f"{pct(b.recall, 0)} / {b.f1:.3f}"]
+        rows.append(cells)
+    shared = [k for k in KINDS if k not in NEW]
+    versions = [("1.0", old, clean_alarms(old), old_samples), ("1.1", decisions, alarms, samples)]
+    totals = []
+    for name, d, a, s in versions:
+        both, every = overall(d, shared), overall(d, KINDS)
+        rate = a[a.detector == "datasentinel"].set_index("rows").rate
+        found, wrong = rows_flagged(s)
+        totals.append([
+            name, pct(both["precision"]), pct(both["recall"]), f"{both['f1']:.3f}", f"{every['f1']:.3f}",
+            " / ".join(pct(rate[n]) for n in sizes), " / ".join(pct(found[n]) for n in sizes),
+            " / ".join(pct(wrong[n], 2) for n in sizes),
+        ])  # fmt: skip
+    both_sizes = " / ".join(f"{n:,}" for n in sizes)
+    return f"""## Release 1.0 and 1.1 on the same files
+
+Both engines judged identical files with their own defaults. Neither had seen these seeds.
+
+{table(["Release", "Precision", "Recall", "F1", "F1 with the two new faults", f"Clean datasets with a drift alarm, {both_sizes} rows", "Placeholder rows found", "Clean rows called unusual"], totals)}
+Precision, recall and F1 count every judgement on both sizes together. The first three leave out the two faults that 1.0 did not
+look for; the fourth counts them as missed by 1.0.
+
+Recall / F1 by fault:
+
+{table(["Fault", *(f"{v}, {n:,} rows" for n in sizes for v in ("1.0", "1.1"))], rows)}"""
+
+
+REAL_NAMES = {
+    "missing_spike": "Missing-value spike", "duplicate_rows": "Duplicate records", "numeric_shift": "Numeric shift",
+    "categorical_shift": "Categorical shift", "unseen_category": "Unseen category", "broken_relation": "Broken relation",
+    "placeholder": "Placeholder written into a column", "unit_error": "Values in another unit",
+}  # fmt: skip
+
+
+def real_section() -> str:
+    now, old = pd.read_csv(RESULTS / "real_data.csv"), pd.read_csv(BEFORE / "real_data.csv")
+    meta = json.loads((RESULTS / "real_data.json").read_text())
+    rows = []
+    for kind, name in REAL_NAMES.items():
+        a, b = old[old.kind == kind], now[now.kind == kind]
+        if len(b):
+            hits = int(b.found.astype(bool).sum())
+            was = "not checked" if kind == "broken_relation" else pct(a.found.astype(bool).mean())
+            rows.append([name, len(b), was, pct(hits / len(b)), span(wilson(hits, len(b)))])
+    clean = []
+    for name, info in meta["sources"].items():
+        cells: list[Any] = [f"`{name}`", f"{info['rows']:,}", info["columns"]]
+        for d in (old, now):
+            c = d[(d.dataset == name) & (d.kind == "clean")]
+            cells.append(f"{int(((c.wrong_columns > 0) | (c.wrong_pairs > 0)).sum())} of {len(c)}")
+        for d in (old, now):
+            c = d[(d.dataset == name) & (d.kind == "clean")]
+            size = c["rows"].iloc[0]
+            cells.append(pct(c.row_fp.mean() / size) if c.row_fp.notna().all() else "over 1,000 rows")
+        clean.append(cells)
+    wrong = [int(((d[d.kind == "clean"].wrong_columns > 0) | (d[d.kind == "clean"].wrong_pairs > 0)).sum()) for d in (old, now)]
+    total = int((now.kind == "clean").sum())
+    return f"""## Real datasets
+
+Six public datasets, each split at random into a reference and a current part of up to {meta["rows"]:,} rows. The two parts differ only by chance, so
+**every reported drift is a false alarm**. Then one fault was put into the current part. No contract was used. {meta["samples"]:,} comparisons for each release.
+
+{table(["Fault", "Comparisons", "Found by 1.0", "Found by 1.1", "95% interval, %"], rows)}
+Without a fault, release 1.0 raised a false alarm in {wrong[0]} of {total} comparisons and release 1.1 in {wrong[1]}:
+
+{table(["Dataset", "Rows", "Columns", "False alarms, 1.0", "1.1", "Rows called unusual, 1.0", "1.1"], clean)}
+Rows called unusual in real data are not necessarily errors of the detector: `adult`, for example, writes `?` for unknown values and 99999 for very
+high gains, and both are now recognised as placeholders. Nobody has labelled these rows, so no precision is given.
+
+Sources with their exact revision and a hash are in [`benchmarks/real_data.py`](../benchmarks/real_data.py). The files are downloaded when the benchmark runs
+and are not part of this repository.
+"""
 
 
 def write_performance(runs: pd.DataFrame) -> None:

@@ -35,5 +35,6 @@ A test that repeats the formula of the code proves nothing. Correctness of the s
 
 - Load with many simultaneous users.
 - Browsers other than Chrome.
-- A formal accessibility audit. The browser tests check names of controls, headings, overflow and keyboard dialogs, not every WCAG criterion.
+- A formal accessibility audit. The browser tests run axe with the WCAG 2.2 AA rules on every page and check names of controls, overflow and keyboard
+  dialogs. A program finds only some of the barriers; nobody tested with a screen reader.
 - An upgrade of a large installation. The migration from 1.0 is tested in both directions on stored versions, and was carried out on a database with 130 of them.

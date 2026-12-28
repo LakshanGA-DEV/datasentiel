@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import axe from "axe-core";
 import { signUp } from "./helpers";
 
 const PAGES = ["/", "/datasets", "/datasets/new", "/profiling", "/contracts", "/contracts/new", "/drift", "/anomalies", "/reports", "/lineage", "/policies", "/integrations", "/developer", "/settings", "/settings?tab=workspace", "/settings?tab=audit", "/developer?tab=keys", "/guide", "/datasets?show=archived"];
@@ -24,6 +25,10 @@ test("every page renders with real data and fits the screen", async ({ page }) =
     // Every button and link must have a name for assistive technology.
     const unnamed = await page.evaluate(() => [...document.querySelectorAll("button, a")].filter((e) => !(e.textContent?.trim() || e.getAttribute("aria-label") || e.getAttribute("title"))).map((e) => e.outerHTML.slice(0, 120)));
     expect(unnamed, path).toEqual([]);
+    // The automatic part of a WCAG 2.2 AA check: contrast, labels, roles, structure.
+    await page.evaluate(axe.source);
+    const found = await page.evaluate(() => (window as unknown as { axe: typeof import("axe-core") }).axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
+    expect(found.violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`), path).toEqual([]);
   }
   expect(problems).toEqual([]);
 });

@@ -130,7 +130,7 @@ Implementation paths are relative to `backend/` unless they start with another t
 | Upload by drag, preview, progress | J (file selection), C. Dragging itself is not automated | PARTIAL |
 | Loading, empty, error states, dialogs, tooltips | C, J | PASS |
 | Desktop and phone | L on both sizes | PASS |
-| No unnamed controls | L | PASS |
+| No unnamed controls, no finding of axe (WCAG 2.2 AA) | L, on every page and both sizes | PASS |
 | Keyboard | Built on Radix; dialog and search tested in J. No complete audit | PARTIAL |
 | Reduced motion | screenshots are taken in this mode | PASS |
 | One design system, landscape, plum and violet palette | `frontend/src/app/globals.css`, `frontend/src/components/ui`; [screenshots](screenshots) | PASS |
