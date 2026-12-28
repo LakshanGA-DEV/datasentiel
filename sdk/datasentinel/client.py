@@ -20,8 +20,9 @@ from urllib.parse import quote
 
 import httpx
 
+from ._version import __version__
 from .errors import AnalysisFailed, ApiError, ConnectionFailed, DataSentinelError, WaitTimeout
-from .models import Analysis, Contract, Dataset, Decision, Policy, Profile, Version
+from .models import Analysis, CleaningPlan, Contract, Dataset, Decision, Policy, Profile, Version
 
 # Named here because the resources below have a method called ``list``.
 _Rules = list[dict[str, Any]]
@@ -51,7 +52,7 @@ class DataSentinel:
             raise DataSentinelError("No API key. Pass api_key or set DATASENTINEL_API_KEY.")
         self._http = httpx.Client(
             base_url=url.rstrip("/") + "/api/v1",
-            headers={"Authorization": f"Bearer {key}", "User-Agent": "datasentinel-python/1.0.0"},
+            headers={"Authorization": f"Bearer {key}", "User-Agent": f"datasentinel-python/{__version__}"},
             timeout=httpx.Timeout(timeout, read=max(timeout, 300.0)),
             transport=transport,
         )
@@ -98,7 +99,9 @@ class DataSentinel:
 
     def profile(self, dataset_id: str, *, version_id: str | None = None, timeout: float = 600.0) -> Profile:
         """The profile of a dataset's latest version, waiting until it is ready."""
-        target = version_id or self._latest_version(dataset_id)
+        return self._wait_for_profile(version_id or self._latest_version(dataset_id), timeout)
+
+    def _wait_for_profile(self, target: str, timeout: float = 600.0) -> Profile:
         deadline = time.monotonic() + timeout
         delay = 0.3
         while True:
@@ -259,6 +262,33 @@ class Datasets(_Resource):
     def archive(self, dataset: str) -> None:
         self._client.request("DELETE", f"/datasets/{self.get(dataset).id}")
 
+    def restore(self, dataset_id: str) -> Dataset:
+        """Bring an archived dataset back. Archived datasets are found by id only."""
+        return Dataset.from_api(self._client.request("POST", f"/datasets/{_quote(dataset_id)}/restore"))
+
+    def erase(self, dataset: str, *, confirm: str) -> dict[str, Any]:
+        """Delete a dataset with its files, versions and analyses for good. Needs an owner's key.
+
+        ``confirm`` must repeat the dataset's name. Returns what was removed.
+        """
+        removed: dict[str, Any] = self._client.request(
+            "POST", f"/datasets/{self.get(dataset).id}/erasure", json={"confirm": confirm}
+        )
+        return removed
+
+    def history(self, dataset: str, column: str | None = None) -> dict[str, Any]:
+        """Size, quality and drift of each version, oldest first; with ``column`` also that column's values."""
+        params = {"column": column} if column else {}
+        path = f"/datasets/{self.get(dataset).id}/history"
+        found: dict[str, Any] = self._client.request("GET", path, params=params)
+        return found
+
+    def cleaning_plan(self, dataset: str, *, version_id: str | None = None) -> CleaningPlan:
+        """Repairs for the problems in the profile, as a pandas script to read and run yourself."""
+        version = version_id or self._client._latest_version(dataset)
+        self._client._wait_for_profile(version)
+        return CleaningPlan.from_api(self._client.request("GET", f"/dataset-versions/{version}/cleaning"))
+
 
 class Contracts(_Resource):
     def get(self, contract: str) -> Contract:
@@ -287,8 +317,14 @@ class Contracts(_Resource):
                 return existing
             raise
 
+    def add_rule(self, contract: str, rule: dict[str, Any], *, note: str = "") -> Contract:
+        """Add one rule, or replace the rule with the same id, as a new version."""
+        path = f"/contracts/{self.get(contract).id}/rules"
+        return Contract.from_api(self._client.request("POST", path, json={"rule": rule, "note": note}))
+
     def draft(self, version_id: str, name: str) -> Contract:
         """Describe an uploaded version as a contract. Review it before use."""
+        self._client._wait_for_profile(version_id)
         return Contract.from_api(
             self._client.request("POST", f"/dataset-versions/{version_id}/contract-draft", params={"name": name})
         )

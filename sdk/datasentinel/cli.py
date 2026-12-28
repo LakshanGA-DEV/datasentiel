@@ -71,6 +71,9 @@ def _print_decision(decision: Decision) -> None:
             print(f"\n{title}:")
             for finding in findings:
                 print(f"  [{finding.severity}] {finding.message}")
+    if decision.in_plain_words and decision.status != "PASS":
+        start = [line for line in decision.in_plain_words if line.startswith("Start here")]
+        print("\n" + "\n".join(start or decision.in_plain_words[-1:]))
     print(f"\nAnalysis {decision.analysis_id}")
 
 
@@ -167,16 +170,28 @@ def drift(client: DataSentinel, args: argparse.Namespace) -> int:
         version_id=_version_id(client, args.dataset, args.version), timeout=args.timeout,
     )  # fmt: skip
     result = (analysis.result or {})["drift"]
+    relations = result.get("relationships", [])
     if args.json:
         _json(result)
     else:
         print(
-            f"{result['classification'].replace('_', ' ')}: {len(analysis.drifted_features)} of {result['compared_features']} features\n"
+            f"{result['classification'].replace('_', ' ')}: {len(analysis.drifted_features)} of {result['compared_features']} features"
+            + (f", {len(relations)} broken or changed relations" if relations else "")
+            + "\n"
         )
-        rows: list[list[Any]] = [["COLUMN", "RESULT", "PSI", "SHIFT (σ)", "ADJUSTED P"]]
+        rows: list[list[Any]] = [["COLUMN", "RESULT", "PSI", "MOVED BY", "ADJUSTED P"]]
 
         def number(value: float | None, digits: int = 3) -> str:
             return "-" if value is None else f"{value:.{digits}f}"
+
+        def moved(f: dict[str, Any]) -> str:
+            if f["wasserstein_normalized"] is not None:
+                return f"{f['wasserstein_normalized']:.2f} σ"
+            share = f.get("share_moved")
+            return "-" if share is None else f"{share:.1%} of rows"
+
+        def side(name: str, level: str | None) -> str:
+            return f"{name} = {level}" if level else name
 
         for f in result["features"]:
             q = f["tests"][0]["q_value"] if f["tests"] else None
@@ -186,11 +201,14 @@ def drift(client: DataSentinel, args: argparse.Namespace) -> int:
                     label,
                     f["classification"].replace("_", " "),
                     number(f["psi"]),
-                    number(f["wasserstein_normalized"]),
+                    moved(f),
                     number(q, 4),
                 ]
             )
         _rows(rows)
+        for r in relations:
+            pair = f"{side(r['a'], r.get('a_level'))} and {side(r['b'], r.get('b_level'))}"
+            print(f"  relation: {pair}, correlation {r['reference']:+.2f}, now {r['current']:+.2f}")
         for change in result["schema_changes"]:
             print(f"  schema: {change['message']}")
         print(f"\nAnalysis {analysis.id}")
@@ -201,7 +219,9 @@ def gate(client: DataSentinel, args: argparse.Namespace) -> int:
     dataset = args.dataset
     version_id = None
     if args.file:
-        uploaded = client.datasets.upload(args.file, dataset, source=args.source, note=args.note)
+        uploaded = client.datasets.upload(
+            args.file, dataset, source=args.source, note=args.note, encoding=args.encoding, delimiter=args.delimiter
+        )
         assert uploaded.uploaded_version is not None
         dataset, version_id = uploaded.id, uploaded.uploaded_version.id
     else:
@@ -218,6 +238,61 @@ def gate(client: DataSentinel, args: argparse.Namespace) -> int:
     else:
         _print_decision(decision)
     return _exit_code(decision.status, args.fail_on_warning)
+
+
+def clean(client: DataSentinel, args: argparse.Namespace) -> int:
+    client.profile(args.dataset, version_id=_version_id(client, args.dataset, args.version), timeout=args.timeout)
+    plan = client.datasets.cleaning_plan(args.dataset, version_id=_version_id(client, args.dataset, args.version))
+    if args.json:
+        _json({"steps": plan.steps, "script": plan.script})
+        return OK
+    if args.output:
+        Path(args.output).write_text(plan.script, encoding="utf-8")
+    for heading, active in (("Repairs in the script", True), ("Left for you to decide", False)):
+        steps = [s for s in plan.steps if s["active"] is active]
+        if steps:
+            print(f"{heading}:")
+            for s in steps:
+                amount = f" ({s['affected']:,})" if s["affected"] else ""
+                print(f"  - {s['title']}{': ' + s['column'] if s['column'] else ''}{amount}")
+    if not plan.steps:
+        print("Nothing to repair.")
+    print(f"\nWrote {args.output}. Read it, then run it on your file." if args.output else "\n" + plan.script)
+    return OK
+
+
+def history(client: DataSentinel, args: argparse.Namespace) -> int:
+    found = client.datasets.history(args.dataset, args.column)
+    if args.json:
+        _json(found)
+        return OK
+
+    def share(value: float | None) -> str:
+        return "-" if value is None else f"{value:.1%}"
+
+    def number(value: float | None) -> str:
+        return "-" if value is None else f"{value:.4g}"
+
+    if args.column:
+        rows: list[list[Any]] = [["VERSION", "TYPE", "MISSING", "UNIQUE", "5%", "MEDIAN", "95%", "MOST COMMON"]]
+        for p in found["series"]:
+            top = "-" if p["top_value"] is None else f"{p['top_value']} ({share(p['top_fraction'])})"
+            rows.append(
+                [f"v{p['number']}", p["logical_type"], share(p["missing_fraction"]), f"{p['unique_count']:,}",
+                 number(p["low"]), number(p["median"]), number(p["high"]), top]
+            )  # fmt: skip
+        if not found["series"]:
+            raise DataSentinelError(f"No profiled version has a column named '{args.column}'.")
+    else:
+        rows = [["VERSION", "ROWS", "COLUMNS", "MISSING", "DUPLICATES", "SCORE", "DECISION", "DRIFT"]]
+        for p in found["points"]:
+            score = "-" if p["quality_score"] is None else f"{p['quality_score']:.1f}"
+            rows.append(
+                [f"v{p['number']}", f"{p['row_count']:,}", p["column_count"], share(p["missing_fraction"]),
+                 share(p["duplicate_fraction"]), score, p["decision"] or "-", (p["drift"] or "-").replace("_", " ")]
+            )  # fmt: skip
+    _rows(rows)
+    return OK
 
 
 def report(client: DataSentinel, args: argparse.Namespace) -> int:
@@ -322,6 +397,17 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--report", metavar="PATH", help="also write a report (.md, .html or .json)")
     p.add_argument("--source", default="")
     p.add_argument("--note", default="")
+    p.add_argument("--encoding", default="utf-8", help="of --file")
+    p.add_argument("--delimiter", help="of --file; detected when omitted")
+
+    p = add("clean", clean, "Write a pandas script that repairs what the profile found.", wait=True)
+    p.add_argument("dataset", help="name or id")
+    p.add_argument("--version", type=int, metavar="N")
+    p.add_argument("--output", metavar="PATH", help="write the script here instead of printing it")
+
+    p = add("history", history, "Show how a dataset developed over its versions.")
+    p.add_argument("dataset", help="name or id")
+    p.add_argument("--column", help="follow this column")
 
     p = add("report", report, "Print or save the report of an analysis.")
     p.add_argument("analysis", help="analysis id")

@@ -116,6 +116,52 @@ def test_contract_save_is_idempotent(client):
     assert client.contracts.save("c", [rules[0] | {"min": 2}]).version == 2
 
 
+def test_from_finding_to_repair(client, api, files):  # noqa: F811
+    """The new shortcuts: history, repair script, a single rule, restore and erase."""
+    rows = (files / "train.csv").read_text().splitlines()
+    (files / "raw.csv").write_text("\n".join([*rows, *rows[1:6]]) + "\n")
+    first = client.datasets.upload(files / "raw.csv", "people")
+    client.profile(first.id)
+    plan = client.datasets.cleaning_plan("people")
+    assert [s["affected"] for s in plan.steps] == [5]
+    assert "drop_duplicates" in plan.script
+    client.datasets.upload(files / "drifted.csv", "people")
+    client.profile(first.id)
+    history = client.datasets.history("people", column="income")
+    assert [p["number"] for p in history["points"]] == [1, 2]
+    assert history["series"][1]["median"] > history["series"][0]["median"]
+
+    client.contracts.save("people", [{"id": "rows", "type": "row_count", "min": 1, "severity": "high"}])
+    rule = {"id": "income", "type": "value_range", "column": "income", "min": 0, "severity": "high"}
+    assert (client.contracts.add_rule("people", rule).version, len(client.contracts.get("people").rules)) == (2, 2)
+
+    client.datasets.archive("people")
+    assert client.datasets.restore(first.id).name == "people"
+    with pytest.raises(ApiError, match="role"):
+        client.datasets.erase("people", confirm="people")  # An editor's key is not enough.
+    owner = api.ok("POST", "/api-keys", json={"name": "owner", "role": "owner"})["key"]
+    with DataSentinel("http://testserver", owner, transport=InProcess()) as c:
+        assert c.datasets.erase("people", confirm="people")["versions"] == 2
+        assert c.datasets.list() == []
+
+
+def test_changed_relationships(client, files):
+    import pandas as pd
+
+    frame = pd.read_csv(files / "good.csv")
+    frame["monthly_charges"] = np.random.default_rng(0).permutation(frame["monthly_charges"])
+    frame.to_csv(files / "shuffled.csv", index=False)
+    first = client.datasets.upload(files / "train.csv", "s")
+    client.datasets.update("s", baseline_version_id=first.uploaded_version.id)
+    client.datasets.upload(files / "shuffled.csv", "s")
+    analysis = client.compare("s")
+    assert analysis.drifted_features == []
+    pairs = [{r["a"], r["b"]} for r in analysis.changed_relationships]
+    assert {"monthly_charges", "plan"} in pairs
+    decision = client.quality_gate("s")
+    assert decision.in_plain_words[0].startswith("You can use this version, but")
+
+
 def test_errors(client, key, files, monkeypatch):
     with pytest.raises(ApiError) as error:
         client.datasets.get("ghost")
@@ -204,6 +250,14 @@ def test_cli_journey(run, files):
     assert run("compare", "customers", "--reference", 1, "--version", 2)[0] == 0
     assert run("report", decision["analysis_id"], "--format", "html", "--output", files / "r.html")[0] == 0
     assert "customers" in run("datasets")[1]
+
+    code, out, _ = run("history", "customers")
+    assert (code, out.count("\n"), "significant drift" in out) == (0, 5, True)
+    assert "v3" in run("history", "customers", "--column", "income")[1]
+    assert run("history", "customers", "--column", "ghost")[0] == 4
+    code, out, _ = run("clean", "customers", "--output", files / "clean.py")
+    assert (code, "Wrote" in out) == (0, True)
+    compile((files / "clean.py").read_text(), "clean.py", "exec")
 
 
 def test_cli_failures(run, files, capsys):

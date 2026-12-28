@@ -96,6 +96,8 @@ class Decision:
     decision_hash: str
     raw: dict[str, Any] = field(repr=False)
     ignored: list[Finding] = field(default_factory=list, repr=False)
+    #: What the decision means and what to do first, in a few sentences.
+    in_plain_words: list[str] = field(default_factory=list, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -112,6 +114,7 @@ class Decision:
         return cls(
             d["status"], d["quality_score"], d["summary"], findings("blocking"), findings("warnings"),
             findings("passed"), data["analysis_id"], d["decision_hash"], data, findings("ignored"),
+            data.get("in_plain_words", []),
         )  # fmt: skip
 
 
@@ -136,11 +139,28 @@ class Analysis:
         drift = (self.result or {}).get("drift") or {}
         return [*drift.get("significant_features", []), *drift.get("potential_features", [])]
 
+    @property
+    def changed_relationships(self) -> list[dict[str, Any]]:
+        """Pairs of columns that no longer go together as in the reference."""
+        drift = (self.result or {}).get("drift") or {}
+        return list(drift.get("relationships", []))
+
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> Analysis:
         return cls(
             data["id"], data["kind"], data["status"], data["decision"], data["quality_score"], data.get("result"), data
         )
+
+
+@dataclass(frozen=True)
+class CleaningPlan:
+    #: Each with title, column, affected and active. Inactive steps are suggestions inside comments.
+    steps: list[dict[str, Any]]
+    script: str = field(repr=False)
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> CleaningPlan:
+        return cls(data["steps"], data["script"])
 
 
 @dataclass(frozen=True)
