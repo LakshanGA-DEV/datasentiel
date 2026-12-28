@@ -65,7 +65,8 @@ def test_dataset_level_facts(make):
     p = profile_table(make(frame).table, target_column="label")
     assert p.duplicate_rows == 5
     assert p.constant_columns == ["constant"]
-    assert p.potential_identifiers == []  # Repeated ids are not unique.
+    assert p.potential_identifiers == ["user_id"]  # An identifier with repeats is still one, and says so.
+    assert "5 rows repeat" in next(o.message for o in p.observations if o.code == "repeated_identifier")
     assert p.class_distribution[0].value == "no"
     assert p.class_imbalance_ratio == pytest.approx(101 / 4)
     found = {o.code for o in p.observations}

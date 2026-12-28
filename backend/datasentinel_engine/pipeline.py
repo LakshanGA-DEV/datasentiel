@@ -12,11 +12,11 @@ from .anomaly import AnomalyConfig, AnomalyResult, detect_anomalies
 from .contracts.evaluator import ContractResult, evaluate_contract
 from .contracts.models import Contract
 from .drift import DriftConfig, DriftResult, compare_tables
-from .explain import Explanation, explain_all
+from .explain import Explanation, explain_all, plain_summary
 from .gate import GateDecision, GatePolicy, decide
 from .ingestion.service import IngestResult
 from .ingestion.table import Table
-from .profiling import DatasetProfile, profile_table
+from .profiling import PROFILE_VERSION, DatasetProfile, profile_table
 from .scoring import QualityScore, score_quality
 from .types import Model
 
@@ -41,6 +41,8 @@ class AnalysisResult(Model):
     scores: QualityScore
     decision: GateDecision
     explanations: list[Explanation]
+    #: What the result means and what to do first, in a few sentences.
+    summary: list[str] = []
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,9 @@ def run_analysis(
     policy = policy or GatePolicy()
 
     on_stage("profile")
-    if profile is None or profile.target_column != config.target_column:
+    # A label the data does not have is not in the profile either.
+    target = config.target_column if current.table.has(config.target_column or "") else None
+    if profile is None or profile.version != PROFILE_VERSION or profile.target_column != target:
         profile = profile_table(current.table, config.target_column)
 
     outcome = None
@@ -97,6 +101,7 @@ def run_analysis(
     )  # fmt: skip
 
     on_stage("report")
+    explanations = explain_all(profile, validation, drift, anomalies)
     return AnalysisResult(
         ingestion=current.ingest,
         profile=profile,
@@ -105,5 +110,6 @@ def run_analysis(
         anomalies=anomalies,
         scores=scores,
         decision=decision,
-        explanations=explain_all(profile, validation, drift, anomalies),
+        explanations=explanations,
+        summary=plain_summary(decision, validation, drift, explanations),
     )

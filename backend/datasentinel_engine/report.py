@@ -5,6 +5,8 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from .anomaly import AnomalyResult
+from .drift.detector import DriftResult
 from .gate import Finding, GateDecision
 from .pipeline import AnalysisResult
 from .types import Model
@@ -44,6 +46,37 @@ def _table(header: list[str], rows: list[list[Any]]) -> list[str]:
     return lines + ["| " + " | ".join(_cell(v) for v in row) + " |" for row in rows] + [""]
 
 
+_PAIR_HEADER = ["Columns", "Result", "Correlation before", "Correlation now", "Adjusted p"]
+
+
+def _pair_rows(drift: DriftResult) -> list[list[Any]]:
+    return [
+        [
+            r.pair,
+            r.classification.value.replace("_", " "),
+            f"{r.reference:+.2f}",
+            f"{r.current:+.2f}",
+            _fmt(r.q_value, 4),
+        ]
+        for r in drift.relationships
+    ]
+
+
+def _strongest(result: AnalysisResult) -> list[list[Any]]:
+    def side(name: str, level: str | None) -> str:
+        return name + (f" = {level}" if level else "")
+
+    found = result.profile.relationships.strongest[:10] if result.profile.relationships else []
+    return [[f"{side(r.a, r.a_level)} and {side(r.b, r.b_level)}", f"{r.strength:+.2f}"] for r in found]
+
+
+def _anomaly_text(a: AnomalyResult) -> str:
+    text = f"{a.anomalous_rows:,} of {a.row_count:,} rows. Unusual does not mean wrong."
+    if a.records:
+        text += f" First rows to look at: {', '.join(f'{r.row:,}' for r in a.records[:10])}."
+    return text
+
+
 def _fmt(value: float | None, digits: int = 3) -> str:
     return "–" if value is None else f"{value:.{digits}f}"
 
@@ -60,6 +93,8 @@ def to_markdown(result: AnalysisResult, context: ReportContext) -> str:
     ]
     if s.warning:
         lines += [f"> {s.warning}", ""]
+    if result.summary:
+        lines += ["## In plain words", "", *(f"- {_cell(x)}" for x in result.summary), ""]
     for title, findings in _sections(d):
         if findings:
             lines += [f"## {title}", ""]
@@ -102,12 +137,18 @@ def to_markdown(result: AnalysisResult, context: ReportContext) -> str:
         for n in result.drift.not_compared:
             lines.append(f"- {_cell(n.column)} was not compared. {_cell(n.reason)}")
         lines.append("")
+        if result.drift.relationships:
+            lines += ["### Relations that changed", ""]
+            lines += _table(_PAIR_HEADER, _pair_rows(result.drift))
+    if result.profile.relationships and result.profile.relationships.strongest:
+        lines += ["## Strongest relations between columns", ""]
+        lines += _table(["Columns", "Strength"], _strongest(result))
     if result.anomalies:
         a = result.anomalies
         lines += [
             "## Unusual rows",
             "",
-            f"{a.anomalous_rows:,} of {a.row_count:,} rows. Unusual does not mean wrong.",
+            _anomaly_text(a),
             "",
         ]
     if result.explanations:
@@ -134,7 +175,7 @@ main{max-width:1000px;margin:auto;padding:40px 24px}
 h1{font:600 30px/1.2 Georgia,serif;margin:0 0 6px}h2{font:600 21px Georgia,serif;margin:36px 0 10px}
 h3{font-size:16px;margin:22px 0 4px}table{border-collapse:collapse;width:100%;font-size:13.5px}
 th,td{text-align:left;padding:7px 10px;border-bottom:1px solid #e6dcec;vertical-align:top;overflow-wrap:anywhere}
-th{color:#6c5a78;font-weight:600}.status{display:inline-block;padding:4px 14px;border-radius:99px;font-weight:700}
+th{color:#6c5a78;font-weight:600;white-space:nowrap}.status{display:inline-block;padding:4px 14px;border-radius:99px;font-weight:700}
 .PASS{background:#d8f3e3;color:#0d5c34}.WARNING{background:#ffeac2;color:#7a4b00}.BLOCK{background:#ffd9dc;color:#8d1022}
 .score{font:600 46px Georgia,serif}.note{border-left:3px solid #c0392b;padding:6px 14px;background:#fff0f0}
 @media print{body{background:#fff}main{padding:0}}
@@ -159,6 +200,8 @@ def to_html(result: AnalysisResult, context: ReportContext) -> str:
     ]
     if s.warning:
         parts.append(f'<p class="note">{e(s.warning)}</p>')
+    if result.summary:
+        parts.append("<h2>In plain words</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in result.summary) + "</ul>")
     for title, findings in _sections(d):
         if findings:
             parts.append(
@@ -178,8 +221,19 @@ def to_html(result: AnalysisResult, context: ReportContext) -> str:
     if result.drift:
         parts.append(f"<h2>Drift against {e(context.reference or '')}</h2>" + table(
             ["Column", "Result", "PSI", "JSD", "Wasserstein (σ)", "Adjusted p", "Samples"],
-            [[f.feature, f.classification.value.replace("_", " "), _fmt(f.psi), _fmt(f.js_divergence), _fmt(f.wasserstein_normalized),
+            [[f.feature + (" (label)" if f.role == "label" else ""), f.classification.value.replace("_", " "), _fmt(f.psi), _fmt(f.js_divergence), _fmt(f.wasserstein_normalized),
               _fmt(f.tests[0].q_value, 4) if f.tests else "–", f"{f.reference_size:,} / {f.current_size:,}"] for f in result.drift.features]))  # fmt: skip
+        if result.drift.not_compared:
+            parts.append("<ul>" + "".join(
+                f"<li>{e(n.column)} was not compared. {e(n.reason)}</li>" for n in result.drift.not_compared) + "</ul>")  # fmt: skip
+        if result.drift.relationships:
+            parts.append("<h3>Relations that changed</h3>" + table(_PAIR_HEADER, _pair_rows(result.drift)))
+    if result.profile.relationships and result.profile.relationships.strongest:
+        parts.append(
+            "<h2>Strongest relations between columns</h2>" + table(["Columns", "Strength"], _strongest(result))
+        )
+    if result.anomalies:
+        parts.append(f"<h2>Unusual rows</h2><p>{e(_anomaly_text(result.anomalies))}</p>")
     if result.explanations:
         parts.append("<h2>Explanations</h2>")
         for x in result.explanations:

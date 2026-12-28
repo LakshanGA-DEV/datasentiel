@@ -12,6 +12,8 @@ from pydantic import Field, field_validator, model_validator
 from ..types import LogicalType, Model, Severity
 from .expression import parse_expression
 
+MAX_RULES = 5_000
+
 
 class _RuleBase(Model):
     id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
@@ -147,7 +149,7 @@ Rule = Annotated[
 
 
 class Contract(Model):
-    rules: list[Rule] = Field(min_length=1, max_length=2_000)
+    rules: list[Rule] = Field(min_length=1, max_length=MAX_RULES)
 
     @model_validator(mode="after")
     def _unique_ids(self) -> Self:

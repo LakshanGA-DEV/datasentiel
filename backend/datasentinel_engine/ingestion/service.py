@@ -162,6 +162,20 @@ def _read_header(source: Path, encoding: str, delimiter: str | None) -> tuple[li
     return [name.strip().lstrip("\ufeff") for name in header], delimiter, lines
 
 
+def reading_key(source: Path, filename: str, options: IngestOptions) -> str:
+    """How a file would be read. The same bytes read another way are another version."""
+    if Path(filename).suffix.lower() != ".csv":
+        return "parquet"
+    encoding = options.encoding.lower()
+    delimiter = options.delimiter
+    if delimiter is None:
+        try:
+            delimiter = _read_header(source, "utf-8-sig" if encoding == "utf-8" else encoding, None)[1]
+        except (IngestionError, csv.Error, UnicodeError, LookupError):
+            delimiter = ""  # Ingestion will explain what is wrong with the file.
+    return f"{encoding}|{delimiter}"
+
+
 def _unique_names(header: list[str]) -> tuple[list[str], list[IngestIssue], dict[str, str]]:
     issues: list[IngestIssue] = []
     originals: dict[str, str] = {}

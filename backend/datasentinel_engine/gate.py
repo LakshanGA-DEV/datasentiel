@@ -54,6 +54,11 @@ class GatePolicy(Model):
     label_shift: Action = "warn"
     missingness_drift: Action = "warn"
     schema_change: Action = "warn"
+    relationship_drift: Action = Field(default="warn", description="Two columns no longer go together as before.")
+    suspicious_values: Action = Field(
+        default="warn", description="Placeholders such as -999 or '?', and infinite values, stored as data."
+    )
+    possible_leakage: Action = Field(default="warn", description="A column gives the label away.")
     insufficient_evidence: Action = "warn"
     max_significant_share: float | None = Field(
         default=None, ge=0, le=1, description="Block when more than this share of features drifts significantly."
@@ -230,10 +235,25 @@ def _check_drift(out: _Collector, policy: GatePolicy, drift: DriftResult | None)
             out.add(
                 policy.missingness_drift,
                 f"missingness.{name}",
-                f"Missing values in '{name}' went from {missing.reference_fraction:.1%} to {missing.current_fraction:.1%}.",
+                f"Missing values in '{name}' went from {missing.reference_fraction:.1%} to "
+                f"{missing.current_fraction:.1%}{missing.note}.",
                 Severity.HIGH if missing.classification is DriftClass.SIGNIFICANT else Severity.MEDIUM,
                 f"drift.missingness.{name}",
             )
+    for r in drift.relationships:
+        out.add(
+            policy.relationship_drift,
+            f"relationship.{r.a}.{r.b}",
+            f"{r.pair} no longer go together as before: correlation {r.reference:+.2f}, now {r.current:+.2f}.",
+            r.severity,
+            f"drift.relationships.{r.a}.{r.b}",
+        )
+    if drift.compared_relationships and not drift.relationships:
+        out.ok(
+            "relationships",
+            f"All {drift.compared_relationships:,} pairs of columns go together as in the reference.",
+            "drift.relationships",
+        )
     if policy.max_significant_share is not None:
         evaluated = drift.compared_features - len(drift.insufficient_features)
         share = len(drift.significant_features) / evaluated if evaluated else 0.0
@@ -267,6 +287,32 @@ def _check_data(
             Severity.HIGH,
             "profile.columns",
         )
+    suspicious = False
+    for c in profile.columns:
+        certain = [p for p in c.placeholders if p.certain]
+        if certain:
+            suspicious = True
+            listed = ", ".join(f"'{p.value}' ({p.count:,} times)" for p in certain[:3])
+            out.add(
+                policy.suspicious_values,
+                f"placeholders.{c.name}",
+                f"'{c.name}' uses {listed} in place of missing values.",
+                Severity.HIGH if c.hidden_missing >= 0.05 * c.count else Severity.MEDIUM,
+                f"profile.columns.{c.name}.placeholders",
+            )
+        if c.numeric and c.numeric.infinite:
+            suspicious = True
+            out.add(
+                policy.suspicious_values,
+                f"infinite.{c.name}",
+                f"'{c.name}' has {c.numeric.infinite:,} infinite values.",
+                Severity.HIGH,
+                f"profile.columns.{c.name}.numeric.infinite",
+            )
+    if not suspicious:
+        out.ok("suspicious_values", "No placeholders or infinite values are stored as data.", "profile.columns")
+    for hint in profile.leakage:
+        out.add(policy.possible_leakage, f"leakage.{hint.column}", hint.message, Severity.HIGH, "profile.leakage")
     if anomalies is not None:
         message = f"{anomalies.anomalous_rows:,} unusual rows ({anomalies.anomalous_fraction:.2%})."
         if anomalies.anomalous_fraction > policy.max_anomalous_fraction:

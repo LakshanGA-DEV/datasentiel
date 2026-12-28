@@ -250,12 +250,22 @@ def test_histogram_shares_sum_to_one(compare, rng):
     assert sum(d.current) == pytest.approx(1)
 
 
-def test_sentinel_values_do_not_flatten_the_chart(compare, rng):
+def test_extreme_values_do_not_flatten_the_chart(compare, rng):
     values = rng.normal(50, 5, 2000)
     spoiled = values.copy()
-    spoiled[:80] = 99_999
+    spoiled[:80] = rng.uniform(50_000, 99_999, 80)
     d = feature(compare({"x": values}, {"x": spoiled})).distribution
     assert d.clipped
     assert d.edges[-1] < 100
     assert sum(d.current) == pytest.approx(1)
     assert d.current[-1] >= 0.04
+
+
+def test_placeholders_are_left_out_of_the_chart(compare, rng):
+    values = rng.normal(50, 5, 2000)
+    spoiled = values.copy()
+    spoiled[:80] = 99_999
+    f = feature(compare({"x": values}, {"x": spoiled}))
+    assert f.distribution.edges[-1] < 100
+    assert sum(f.distribution.current) == pytest.approx(1)
+    assert f.missingness.current_placeholders == 80

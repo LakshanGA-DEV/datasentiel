@@ -266,15 +266,24 @@ _FUNCTIONS: dict[str, Callable[[Vector], Vector]] = {
 }
 
 
+def _as_time(text: Vector) -> Vector:
+    """Read text as dates, row by row. Text that is not a date is an error, not a pass."""
+    known = pd.Series(text.values[~text.null], dtype="object")
+    # A literal repeats one value for every row, so parse each distinct text once.
+    codes, distinct = pd.factorize(known)
+    parsed = pd.to_datetime(pd.Series(distinct, dtype="object"), format="ISO8601", errors="coerce", utc=True)
+    if parsed.isna().any():
+        raise ExpressionError("A date must be written like '2024-01-31' or '2024-01-31T08:00:00Z'.")
+    values = np.full(len(text.values), np.datetime64("NaT", "us"))
+    values[~text.null] = parsed.dt.tz_localize(None).to_numpy(dtype="datetime64[us]")[codes]
+    return Vector("time", values, text.null)
+
+
 def _compare(operator: str, left: Vector, right: Vector) -> Vector:
     if {left.kind, right.kind} == {"time", "text"}:
         # Let people write order_date >= '2024-01-01'.
         text, time = (left, right) if left.kind == "text" else (right, left)
-        literal = pd.to_datetime(str(text.values[0]), errors="coerce", utc=True)
-        if pd.isna(literal):
-            raise ExpressionError("A date must be written like '2024-01-31' or '2024-01-31T08:00:00Z'.")
-        stamp = np.datetime64(literal.tz_localize(None).to_datetime64(), "us")
-        converted = Vector("time", np.full(len(time.values), stamp), text.null)
+        converted = _as_time(text)
         left, right = (converted, time) if left.kind == "text" else (time, converted)
     if left.kind != right.kind:
         raise ExpressionError(f"A {left.kind} value cannot be compared with a {right.kind} value.")
@@ -317,7 +326,8 @@ def _evaluate(node: Node, columns: dict[str, ColumnData], rows: int) -> Vector:
             values = operation(a.values, b.values)
         # x / 0 is unknown, as in SQL.
         undefined = (b.values == 0) if node.value in "/%" else nothing
-        return Vector("number", values, a.null | b.null | undefined)
+        # So is infinity minus infinity.
+        return Vector("number", values, a.null | b.null | undefined | np.isnan(values))
     if node.kind == "not":
         inner = _need(parts[0], "bool", "'not'")
         return Vector("bool", ~inner.values, inner.null)

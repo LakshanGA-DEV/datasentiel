@@ -30,6 +30,28 @@ _ISO_DATETIME = (
 )
 
 
+#: Readable for people, but not as numbers or dates. Used for hints only.
+_FORMATTED = [
+    (r"^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$|^[+-]?[0-9]+(\.[0-9]+)?$", "numbers with thousands separators"),
+    (r"^[+-]?[0-9]{1,3}(\.[0-9]{3})*,[0-9]+$", "numbers with a decimal comma"),
+    (r"^[+-]?[$€£₹¥] ?[0-9][0-9,.]*$|^[+-]?[0-9][0-9,.]* ?[$€£₹¥]$", "amounts with a currency sign"),
+    (r"^[+-]?[0-9]+([.,][0-9]+)? ?%$", "percentages with a % sign"),
+    (r"^[0-9]{1,2}[/.-][0-9]{1,2}[/.-]([0-9]{4}|[0-9]{2})([ T][0-9]{1,2}:[0-9]{2}.*)?$", "dates that are not ISO 8601"),
+    (r"^[0-9]{4}/[0-9]{1,2}/[0-9]{1,2}([ T][0-9]{1,2}:[0-9]{2}.*)?$", "dates that are not ISO 8601"),
+]
+
+
+_PERSONAL = [
+    (r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$", "e-mail addresses"),
+    (r"^([0-9]{1,3}\.){3}[0-9]{1,3}$", "IP addresses"),
+    (r"^[3-6][0-9]{3}[ -]?[0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{1,7}$", "payment card numbers"),
+    (
+        r"^(\+[0-9]{1,3}[ .-]?)(\(?[0-9]{1,4}\)?[ .-]?){2,5}$|^\(?[0-9]{3}\)?[ .-][0-9]{3}[ .-][0-9]{4}$",
+        "phone numbers",
+    ),
+]
+
+
 def _matches(array: pa.ChunkedArray, pattern: str) -> pa.ChunkedArray:
     # Arrow uses RE2, which runs in linear time whatever the input.
     return pc.match_substring_regex(array, pattern)
@@ -65,6 +87,21 @@ def parse_datetimes(array: pa.ChunkedArray) -> pd.Series:
     )
 
 
+def _holds_codes(trimmed: pa.ChunkedArray, present: int) -> bool:
+    """Whether leading zeros mean something here, as in postcodes.
+
+    Codes have a fixed width, or at least many of them start with a zero. One
+    stray "007" in a column of amounts must not turn all amounts into text.
+    """
+    codes = _count(_matches(trimmed, _CODE))
+    if not codes:
+        return False
+    if codes >= 0.05 * present:
+        return True
+    lengths = pc.min_max(pc.utf8_length(trimmed.filter(_matches(trimmed, _INTEGER)))).as_py()
+    return bool(lengths["min"] == lengths["max"])
+
+
 def infer_type(array: pa.ChunkedArray, threshold: float = 0.95) -> tuple[LogicalType, int]:
     """Return the logical type and how many non-null values do not fit it."""
     present = len(array) - array.null_count
@@ -77,7 +114,7 @@ def infer_type(array: pa.ChunkedArray, threshold: float = 0.95) -> tuple[Logical
         return LogicalType.BOOLEAN, 0
 
     needed = threshold * present
-    if _count(_matches(trimmed, _CODE)) or _count(_matches(trimmed, _LONG_DIGITS)):
+    if _count(_matches(trimmed, _LONG_DIGITS)) or _holds_codes(trimmed, present):
         return LogicalType.STRING, 0
 
     integers = _count(_matches(trimmed, _INTEGER))
@@ -92,6 +129,42 @@ def infer_type(array: pa.ChunkedArray, threshold: float = 0.95) -> tuple[Logical
             return LogicalType.DATETIME, present - parsed
 
     return LogicalType.STRING, 0
+
+
+def looks_formatted(array: pa.ChunkedArray) -> str | None:
+    """Name the formatting that keeps a text column from being read as numbers or dates."""
+    present = len(array) - array.null_count
+    if present == 0:
+        return None
+    trimmed = pc.utf8_trim_whitespace(array)
+    # Digits alone need no formatting: 02139 is text because of its zero.
+    if _count(_matches(trimmed, _NUMBER)) == present:
+        return None
+    for pattern, label in _FORMATTED:
+        if _count(_matches(trimmed, pattern)) >= 0.95 * present:
+            return label
+    return None
+
+
+def personal_data(array: pa.ChunkedArray) -> str | None:
+    """Name the kind of personal data a column seems to hold, judged by its format."""
+    values = pc.unique(pc.drop_null(array))[:5_000]
+    if len(values) < 5:
+        return None
+    trimmed = pc.utf8_trim_whitespace(values)
+    for pattern, label in _PERSONAL:
+        if _count(_matches(trimmed, pattern)) >= 0.8 * len(values):
+            if label == "payment card numbers" and sum(_luhn(v) for v in trimmed.to_pylist()) < 0.8 * len(values):
+                continue
+            return label
+    return None
+
+
+def _luhn(text: str) -> bool:
+    """The check digit that payment card numbers carry."""
+    digits = [int(d) for d in text if d.isdigit()][::-1]
+    doubled = [sum(divmod(2 * d, 10)) for d in digits[1::2]]
+    return (sum(digits[0::2]) + sum(doubled)) % 10 == 0
 
 
 def numeric_share(array: pa.ChunkedArray) -> float:

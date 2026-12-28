@@ -47,6 +47,15 @@ def main() -> None:
     with path.open("a", encoding="utf-8", newline="") as handle:
         handle.write("22999,41,52000.10\n" * 9)  # Rows with missing fields.
 
+    # Every column looks right on its own. Two of them sit on the wrong rows, as
+    # after a join without a key, and a new column tells who has already left.
+    rng = np.random.default_rng(505)
+    misaligned = make_clean(5_400, rng, first_id=23_001)
+    order = rng.permutation(len(misaligned))
+    misaligned[["monthly_charges", "usage_gb"]] = misaligned[["monthly_charges", "usage_gb"]].to_numpy()[order]
+    misaligned["account_state"] = np.where(misaligned["churned"] == 1, "closed", "open")
+    misaligned.to_csv(OUT / "customers_v5_misaligned.csv", index=False)
+
     rng = np.random.default_rng(77)
     rows = 4_000
     price = np.exp(rng.normal(3.1, 0.7, rows)).round(2)

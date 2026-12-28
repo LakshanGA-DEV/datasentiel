@@ -68,9 +68,13 @@ def _completeness(profile: DatasetProfile) -> tuple[float | None, str, list[str]
         return None, "", []
     worst = sorted(profile.columns, key=lambda c: -c.missing_fraction)[:3]
     details = [f"'{c.name}' is {c.missing_fraction:.1%} missing." for c in worst if c.missing_count]
+    # -999 in place of a value is a missing value that nobody declared.
+    hidden = {c.name: c.hidden_missing for c in profile.columns if c.hidden_missing}
+    details += [f"'{name}' has {count:,} placeholders, counted as missing." for name, count in list(hidden.items())[:3]]
+    cells = profile.row_count * profile.column_count
     return (
-        100 * (1 - profile.missing_fraction),
-        "100 × (1 − missing cells ÷ all cells)",
+        100 * (1 - (profile.missing_cells + sum(hidden.values())) / cells) if cells else None,
+        "100 × (1 − (missing cells + placeholders) ÷ all cells)",
         details or ["No missing values."],
     )
 
@@ -150,7 +154,7 @@ def _schema(contract: ContractOutcome | None, drift: DriftResult | None) -> tupl
 
 
 def _stability(drift: DriftResult | None) -> tuple[float | None, str, list[str]]:
-    formula = "100 × (1 − (significant + ½ potential) ÷ evaluated columns)"
+    formula = "100 × (1 − (significant + ½ potential) ÷ evaluated columns); relations between columns count as one more"
     if drift is None:
         return None, formula, ["No reference dataset was compared."]
     penalty, evaluated = 0.0, 0
@@ -167,7 +171,12 @@ def _stability(drift: DriftResult | None) -> tuple[float | None, str, list[str]]
             penalty += value[n.missingness.classification]
     if evaluated == 0:
         return None, formula, ["No column had enough data to compare."]
+    if drift.compared_relationships:
+        evaluated += 1
+        penalty += max((value[r.classification] for r in drift.relationships), default=0.0)
     details = [f"{len(drift.significant_features)} significant and {len(drift.potential_features)} potential drifts."]
+    if drift.relationships:
+        details.append(f"{len(drift.relationships)} pairs of columns no longer go together as before.")
     if drift.missingness_drift:
         details.append(f"Missingness changed in: {', '.join(drift.missingness_drift[:5])}.")
     return 100 * (1 - penalty / evaluated), formula, details

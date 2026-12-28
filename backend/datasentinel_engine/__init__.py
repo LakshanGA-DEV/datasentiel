@@ -4,4 +4,4 @@ Pure analysis code: files in, evidence out. Nothing in this package knows
 about HTTP, users or the database.
 """
 
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"

@@ -129,6 +129,39 @@ def wasserstein_distance(reference: FloatArray, current: FloatArray) -> float:
     return float(np.sum(np.abs(difference[:-1]) * np.diff(pooled)))
 
 
+def robust_spread(values: FloatArray) -> float:
+    """Standard deviation after pulling far outliers in to 3 IQRs beyond the quartiles.
+
+    A handful of placeholders such as 99999 would otherwise inflate the unit in
+    which every movement is measured, and hide it.
+    """
+    q1, q3 = np.quantile(values, [0.25, 0.75])
+    if q3 > q1:
+        reach = 3 * (q3 - q1)
+        values = np.clip(values, q1 - reach, q3 + reach)
+    return float(values.std(ddof=1))
+
+
+def share_moved(reference_counts: FloatArray, current_counts: FloatArray) -> float:
+    """Total variation distance: the smallest share of rows that must change
+    category to turn one mix into the other. 0 = same mix, 1 = nothing shared."""
+    p = np.asarray(reference_counts, dtype=float) / np.sum(reference_counts)
+    q = np.asarray(current_counts, dtype=float) / np.sum(current_counts)
+    return float(np.abs(p - q).sum() / 2)
+
+
+def new_category_p_value(count: int, n: int, m: int) -> float:
+    """Chance that ``count`` equal values all land in the current sample.
+
+    Exact: when nothing changed, every split of the pooled rows into samples of
+    ``n`` and ``m`` is equally likely.
+    """
+    if count > m:
+        return 0.0
+    k = np.arange(count)
+    return float(np.exp(np.sum(np.log((m - k) / (n + m - k)))))
+
+
 @dataclass(frozen=True)
 class ChiSquare:
     statistic: float

@@ -7,8 +7,15 @@ from collections import defaultdict
 
 import numpy as np
 
+from .ingestion.inference import looks_formatted, personal_data
 from .ingestion.table import ColumnData, Table
+from .leakage import LeakageHint, find_leakage
+from .placeholders import Placeholder, find_placeholders, placeholder_rows
+from .relationships import Relationships, measure_relationships
 from .types import LogicalType, Model, clip_text, finite
+
+#: Raised when a profile gains or changes a measurement, so that stored ones are computed again.
+PROFILE_VERSION = 2
 
 QUANTILES = (0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99)
 
@@ -59,6 +66,8 @@ class CategoricalStats(Model):
     #: Values that differ from a more common value only by case or spacing.
     inconsistent_count: int
     inconsistent_examples: list[list[str]]
+    #: Pairs [rare value, common value] that differ by one letter.
+    possible_typos: list[list[str]] = []
 
 
 class DatetimeStats(Model):
@@ -84,6 +93,20 @@ class ColumnProfile(Model):
     numeric: NumericStats | None = None
     categorical: CategoricalStats | None = None
     datetime: DatetimeStats | None = None
+    #: Values that stand for "missing" but look like data.
+    placeholders: list[Placeholder] = []
+    #: Range of a numeric column without its certain placeholders.
+    usual_min: float | None = None
+    usual_max: float | None = None
+    #: What keeps a text column from being read as numbers or dates.
+    formatted_as: str | None = None
+    #: Kind of personal data the format suggests, such as e-mail addresses.
+    personal_data: str | None = None
+
+    @property
+    def hidden_missing(self) -> int:
+        """Values that are certain placeholders, so missing in all but name."""
+        return sum(p.count for p in self.placeholders if p.certain)
 
 
 class Observation(Model):
@@ -111,6 +134,10 @@ class DatasetProfile(Model):
     class_imbalance_ratio: float | None
     columns: list[ColumnProfile]
     observations: list[Observation]
+    relationships: Relationships | None = None
+    #: Columns that give the label away.
+    leakage: list[LeakageHint] = []
+    version: int = 1
 
 
 def skewness(values: np.ndarray) -> float | None:
@@ -241,6 +268,39 @@ def find_spelling_variants(counts: dict[str, int]) -> tuple[int, list[list[str]]
     return total, examples[:5]
 
 
+def _one_edit_apart(a: str, b: str) -> bool:
+    """One letter added, dropped, replaced, or two neighbours swapped."""
+    if len(a) > len(b):
+        a, b = b, a
+    if len(b) - len(a) > 1:
+        return False
+    start = 0
+    while start < len(a) and a[start] == b[start]:
+        start += 1
+    if len(a) == len(b):
+        rest_a, rest_b = a[start:], b[start:]
+        swapped = len(rest_a) > 1 and rest_a[0] == rest_b[1] and rest_a[1] == rest_b[0] and rest_a[2:] == rest_b[2:]
+        return rest_a[1:] == rest_b[1:] or swapped
+    return a[start:] == b[start + 1 :]
+
+
+def find_typos(counts: dict[str, int]) -> list[list[str]]:
+    """Rare words one letter away from a much more common one, such as Californa."""
+    words = {v: c for v, c in counts.items() if len(v) >= 6 and v.replace(" ", "").replace("-", "").isalpha()}
+    if len(words) > 300:
+        return []
+    total = sum(counts.values())
+    found = []
+    for rare, count in words.items():
+        if count > 0.01 * total:
+            continue
+        for common, more in words.items():
+            if more >= 20 * count and _one_edit_apart(rare.casefold(), common.casefold()):
+                found.append([str(clip_text(rare)), str(clip_text(common))])
+                break
+    return sorted(found)[:10]
+
+
 def _categorical_stats(column: ColumnData, rare_threshold: float = 0.01) -> CategoricalStats:
     counts = column.value_counts
     total = int(counts.sum())
@@ -250,6 +310,7 @@ def _categorical_stats(column: ColumnData, rare_threshold: float = 0.01) -> Cate
     inconsistent, examples = (
         find_spelling_variants(dict(zip(counts.index, counts.tolist(), strict=True))) if looks_categorical else (0, [])
     )
+    typos = find_typos(dict(zip(counts.index, counts.tolist(), strict=True))) if looks_categorical else []
     top = counts.head(20)
     return CategoricalStats(
         top_values=[
@@ -262,18 +323,25 @@ def _categorical_stats(column: ColumnData, rare_threshold: float = 0.01) -> Cate
         max_length=max(lengths, default=None),
         inconsistent_count=inconsistent,
         inconsistent_examples=examples,
+        possible_typos=typos,
     )
 
 
+_ID_NAME = re.compile(r"(^|[_\s.-])(id|key|uuid|guid|index)$", re.IGNORECASE)
+_ID_CAMEL = re.compile(r"[a-z0-9](Id|ID|Key|Uuid|UUID|Guid|GUID)$")
+
+
 def _is_identifier(column: ColumnData, unique: int, present: int) -> bool:
-    if present < 20 or unique < present:
+    """Different on every row. A few repeats are allowed where the name or the
+    numbering says "identifier": those repeats are exactly what one wants to see."""
+    if present < 20 or unique < 0.95 * present:
         return False
+    named = bool(_ID_NAME.search(column.name) or _ID_CAMEL.search(column.name))
     if column.logical_type is LogicalType.STRING:
-        return True
+        return unique == present or named
     if column.logical_type is LogicalType.INTEGER:
         values = column.numeric[column.usable]
         dense = values.max() - values.min() + 1 <= 1.5 * present
-        named = re.search(r"(^|_)(id|key|uuid|index)$", column.name, re.IGNORECASE) is not None
         return bool(dense or named)
     return False
 
@@ -304,10 +372,19 @@ def profile_column(column: ColumnData) -> ColumnProfile:
         is_potential_identifier=_is_identifier(column, unique, present),
         memory_bytes=column.arrow.nbytes,
     )
+    result.placeholders = find_placeholders(column)
     if kind.is_numeric:
         result.numeric = _numeric_stats(column, unique)
+        hidden = placeholder_rows(column, [p for p in result.placeholders if p.certain])
+        real = column.numeric[np.isfinite(column.numeric) & ~hidden]
+        if len(real):
+            result.usual_min, result.usual_max = finite(real.min()), finite(real.max())
     elif kind.is_categorical:
         result.categorical = _categorical_stats(column)
+        if kind is LogicalType.STRING:
+            result.formatted_as = looks_formatted(column.text)
+    if kind is LogicalType.STRING or (kind is LogicalType.INTEGER and (result.usual_min or 0) >= 1e12):
+        result.personal_data = personal_data(column.text)
     elif kind is LogicalType.DATETIME:
         times = column.datetimes.dropna()
         low, high = (times.min(), times.max()) if len(times) else (None, None)
@@ -340,12 +417,37 @@ def _observations(columns: list[ColumnProfile], profile: DatasetProfile) -> list
             note(
                 "invalid_values",
                 c.name,
-                f"{c.invalid_count:,} values in '{c.name}' are not valid {c.logical_type.value}s.",
+                f"{c.invalid_count:,} value{'s' if c.invalid_count > 1 else ''} in '{c.name}' cannot be read as "
+                f"{c.logical_type.value}.",
             )
         if c.is_constant:
             note("constant_column", c.name, f"'{c.name}' has a single value, so it carries no information.")
         if c.is_potential_identifier:
-            note("potential_identifier", c.name, f"'{c.name}' is different on every row and may be an identifier.")
+            repeats = c.count - c.missing_count - c.unique_count
+            if repeats:
+                note(
+                    "repeated_identifier", c.name,
+                    f"'{c.name}' looks like an identifier, but {repeats:,} rows repeat an earlier value.",
+                )  # fmt: skip
+            else:
+                note("potential_identifier", c.name, f"'{c.name}' is different on every row and may be an identifier.")
+        for p in c.placeholders:
+            certainty = "is almost certainly a placeholder for a missing value" if p.certain else "may be a placeholder"
+            note(
+                "placeholder_values" if p.certain else "possible_placeholder", c.name,
+                f"'{p.value}' appears {p.count:,} times in '{c.name}' and {certainty}. {p.reason}",
+            )  # fmt: skip
+        if c.personal_data:
+            note(
+                "personal_data", c.name,
+                f"'{c.name}' seems to hold {c.personal_data}. Remove or mask them unless the model needs them.",
+            )  # fmt: skip
+        if c.formatted_as:
+            note(
+                "formatted_values", c.name,
+                f"'{c.name}' holds {c.formatted_as}, so it is treated as text. Export plain numbers "
+                "or ISO 8601 dates to have it checked as such.",
+            )  # fmt: skip
         if c.numeric and c.numeric.infinite:
             note("infinite_values", c.name, f"'{c.name}' has {c.numeric.infinite:,} infinite values.")
         if c.numeric and c.numeric.outlier_count and c.count and c.numeric.shape != "discrete":
@@ -360,10 +462,28 @@ def _observations(columns: list[ColumnProfile], profile: DatasetProfile) -> list
                 f"{c.categorical.inconsistent_count:,} values in '{c.name}' differ from a more common value "
                 "only by case or spacing.",
             )  # fmt: skip
+        if c.categorical and c.categorical.possible_typos:
+            shown = ", ".join(f"'{rare}' for '{common}'" for rare, common in c.categorical.possible_typos[:3])
+            note("possible_typos", c.name, f"'{c.name}' may contain typing errors: {shown}.")
     if profile.class_imbalance_ratio and profile.class_imbalance_ratio >= 10:
         note(
             "class_imbalance", profile.target_column,
             f"The most common class is {profile.class_imbalance_ratio:.1f} times as frequent as the rarest.",
+        )  # fmt: skip
+    for hint in profile.leakage:
+        note("possible_leakage", hint.column, hint.message)
+    strongest = profile.relationships.strongest if profile.relationships else []
+    for pair in [p for p in strongest if abs(p.strength) >= 0.98][:5]:
+        if pair.a_level is None and pair.b_level is None:
+            note(
+                "redundant_columns", pair.a,
+                f"'{pair.a}' and '{pair.b}' carry nearly the same information (rank correlation {pair.strength:.3f}).",
+            )  # fmt: skip
+    unnamed = [c.name for c in columns if re.fullmatch(r"[+-]?[0-9]+([.,][0-9]+)?", c.name.strip())]
+    if len(columns) >= 2 and len(unnamed) >= 0.5 * len(columns):
+        note(
+            "header_looks_like_data", None,
+            f"{len(unnamed)} of {len(columns)} column names are numbers. The file may lack a header row.",
         )  # fmt: skip
     return found
 
@@ -409,6 +529,9 @@ def profile_table(table: Table, target_column: str | None = None) -> DatasetProf
         class_imbalance_ratio=ratio,
         columns=columns,
         observations=[],
+        relationships=measure_relationships(table),
+        leakage=find_leakage(table, target_column),
+        version=PROFILE_VERSION,
     )
     profile.observations = _observations(columns, profile)
     return profile

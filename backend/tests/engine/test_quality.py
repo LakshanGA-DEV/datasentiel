@@ -61,7 +61,7 @@ def test_well_behaved_data_raises_few_anomalies(make):
 
 
 def test_z_score_is_skipped_when_not_normal(make):
-    frame = pd.DataFrame({"a": np.random.default_rng(2).lognormal(0, 1.5, 1000), "k": 1})
+    frame = pd.DataFrame({"a": np.random.default_rng(2).standard_t(1.5, 1000), "k": 1})
     result = detect_anomalies(make(frame).table, AnomalyConfig(methods=["z_score"]))
     assert "not close to normal" in result.skipped[0].reason
     assert result.anomalous_rows == 0

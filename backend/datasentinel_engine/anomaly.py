@@ -9,11 +9,15 @@ from pydantic import Field
 from sklearn.ensemble import IsolationForest
 
 from .ingestion.table import Table
+from .placeholders import find_placeholders, placeholder_rows
 from .profiling import excess_kurtosis, skewness
 from .types import Model, Severity, finite
 
-Method = Literal["robust_z", "iqr", "z_score", "isolation_forest"]
-METHODS: tuple[Method, ...] = ("robust_z", "iqr", "z_score", "isolation_forest")
+Method = Literal["robust_z", "iqr", "z_score", "isolation_forest", "placeholder"]
+METHODS: tuple[Method, ...] = ("robust_z", "iqr", "z_score", "isolation_forest", "placeholder")
+
+
+_PLACEHOLDER_RANK = 1e6
 
 
 class AnomalyConfig(Model):
@@ -37,6 +41,8 @@ class FeatureAnomalies(Model):
     lower_bound: float | None
     upper_bound: float | None
     max_score: float | None
+    #: The scale on which values were judged. Long-tailed columns are judged on a compressed one.
+    scale: Literal["linear", "square root", "cube root", "logarithm"] = "linear"
 
 
 class SkippedCheck(Model):
@@ -50,7 +56,7 @@ class AnomalyDetail(Model):
     value: float | None
     method: Method
     score: float | None
-    threshold: float
+    threshold: float | None
 
 
 class AnomalyRecord(Model):
@@ -87,6 +93,45 @@ class AnomalyResult(Model):
     records: list[AnomalyRecord]
     records_shown: int
     overlap: ContractOverlap | None
+
+
+_POWERS: dict[str, float] = {"linear": 1.0, "square root": 0.5, "cube root": 1 / 3, "logarithm": 0.0}
+
+
+def _power(values: np.ndarray, power: float) -> np.ndarray:
+    return np.log(values) if power == 0 else values**power
+
+
+def _unpower(value: float, power: float) -> float:
+    if power == 0:
+        return float(np.exp(min(value, 700.0)))
+    return float(max(value, 0.0) ** (1 / power))
+
+
+def _choose_scale(values: np.ndarray) -> str:
+    """The scale on which the bulk of the values is most symmetric.
+
+    Incomes and durations have long right tails, and fences that assume
+    symmetry call their ordinary large values unusual. Only quantiles are used,
+    so the unusual values cannot influence the choice.
+    """
+    if len(values) < 100 or values.min() < 0:
+        return "linear"
+    levels = np.quantile(values, [0.05, 0.25, 0.5, 0.75, 0.95])
+    if levels[0] == levels[2] or levels[2] == levels[4]:
+        return "linear"
+
+    def asymmetry(power: float) -> float:
+        low, q1, middle, q3, high = _power(levels, power)
+        outer = (high + low - 2 * middle) / (high - low)
+        inner = (q3 + q1 - 2 * middle) / (q3 - q1) if q3 > q1 else outer
+        return abs(float(outer)) + abs(float(inner)) / 2
+
+    usable = {name: p for name, p in _POWERS.items() if p > 0 or values.min() > 0}
+    scores = {name: asymmetry(p) for name, p in usable.items()}
+    best = min(scores, key=lambda name: scores[name])
+    # Leave a column alone unless another scale is clearly better.
+    return best if scores["linear"] - scores[best] > 0.1 else "linear"
 
 
 def _bounds(method: Method, values: np.ndarray, config: AnomalyConfig) -> tuple[float, float, float] | str:
@@ -131,25 +176,48 @@ def detect_anomalies(
     excess = np.zeros(rows)
     features: list[FeatureAnomalies] = []
     skipped: list[SkippedCheck] = []
-    hits: list[tuple[str, Method, np.ndarray, np.ndarray, np.ndarray, float]] = []
+    varying: list[str] = []
+    hits: list[tuple[str, Method, np.ndarray, np.ndarray, np.ndarray | None, float | None]] = []
 
     for name in names:
         column = table.load(name)
         numbers = column.numeric
         usable = np.isfinite(numbers)
         values = numbers[usable]
+        if "placeholder" in config.methods:
+            hit = placeholder_rows(column, [p for p in find_placeholders(column) if p.certain])
+            positions = np.flatnonzero(hit)
+            features.append(
+                FeatureAnomalies(
+                    feature=name, method="placeholder", count=len(positions), fraction=len(positions) / rows,
+                    lower_bound=None, upper_bound=None, max_score=None,
+                )
+            )  # fmt: skip
+            if len(positions):
+                flagged["placeholder"][positions] = True
+                # Certain, whatever the distance: list these rows first.
+                excess[positions] = np.maximum(excess[positions], _PLACEHOLDER_RANK)
+                hits.append((name, "placeholder", positions, numbers[positions], None, None))
+                # The other methods judge the real values.
+                usable &= ~hit
+                values = numbers[usable]
+        if len(values) and values.min() < values.max():
+            varying.append(name)
+        scale_name = _choose_scale(values) if len(values) else "linear"
+        power = _POWERS[scale_name]
+        judged = values if scale_name == "linear" else _power(values, power)
         for method in config.methods:
-            if method == "isolation_forest":
+            if method in ("isolation_forest", "placeholder"):
                 continue
             if len(values) < 30:
                 skipped.append(SkippedCheck(feature=name, method=method, reason="Fewer than 30 usable values."))
                 continue
-            limits = _bounds(method, values, config)
+            limits = _bounds(method, judged, config)
             if isinstance(limits, str):
                 skipped.append(SkippedCheck(feature=name, method=method, reason=limits))
                 continue
             centre, scale, threshold = limits
-            distance = np.abs(values - centre) / scale
+            distance = np.abs(judged - centre) / scale
             score = distance - 0.5 if method == "iqr" else distance
             hit = score > threshold
             positions = np.flatnonzero(usable)[hit]
@@ -160,9 +228,10 @@ def detect_anomalies(
                     method=method,
                     count=len(positions),
                     fraction=len(positions) / rows,
-                    lower_bound=finite(centre - reach),
-                    upper_bound=finite(centre + reach),
+                    lower_bound=finite(centre - reach if power == 1 else _unpower(centre - reach, power)),
+                    upper_bound=finite(centre + reach if power == 1 else _unpower(centre + reach, power)),
                     max_score=finite(score[hit].max()) if len(positions) else None,
+                    scale=scale_name,
                 )
             )
             if len(positions):
@@ -172,32 +241,35 @@ def detect_anomalies(
 
     isolation: np.ndarray | None = None
     if "isolation_forest" in config.methods:
-        if len(names) < 2 or rows < 100:
+        if len(varying) < 2 or rows < 100:
             skipped.append(
                 SkippedCheck(
-                    feature=None, method="isolation_forest", reason="Needs at least two numeric columns and 100 rows."
+                    feature=None,
+                    method="isolation_forest",
+                    reason="Needs at least two numeric columns that vary, and 100 rows.",
                 )
             )
         else:
-            isolation = _isolation_scores(table, names, config)
+            isolation = _isolation_scores(table, varying, config)
             hit = isolation > config.forest_threshold
             flagged["isolation_forest"] = hit
             excess[hit] = np.maximum(excess[hit], isolation[hit] / config.forest_threshold)
 
     any_flag = np.zeros(rows, dtype=bool)
     votes = np.zeros(rows, dtype=int)
-    for mask in flagged.values():
+    for method, mask in flagged.items():
         any_flag |= mask
-        votes += mask
+        # A placeholder is recognised, not merely unusual, so it counts like two methods.
+        votes += mask * (2 if method == "placeholder" else 1)
     positions = np.flatnonzero(any_flag)
     order = positions[np.lexsort((positions, -excess[positions], -votes[positions]))][: config.max_records]
     details: dict[int, list[AnomalyDetail]] = {int(i): [] for i in order}
-    for name, method, where, values, scores, threshold in hits:
-        for i, value, score in zip(where, values, scores, strict=True):
+    for name, method, where, values, scores, limit in hits:
+        for i, value, score in zip(where, values, scores if scores is not None else [None] * len(where), strict=True):
             if int(i) in details:
                 details[int(i)].append(
                     AnomalyDetail(
-                        feature=name, value=finite(value), method=method, score=finite(score), threshold=threshold
+                        feature=name, value=finite(value), method=method, score=finite(score), threshold=limit
                     )
                 )
 
@@ -207,7 +279,7 @@ def detect_anomalies(
         records.append(
             AnomalyRecord(
                 row=i + 1,
-                severity=Severity.HIGH if len(methods) >= 3 else Severity.MEDIUM if len(methods) == 2 else Severity.LOW,
+                severity=Severity.HIGH if votes[i] >= 3 else Severity.MEDIUM if votes[i] == 2 else Severity.LOW,
                 methods=methods,
                 features=sorted({d.feature for d in details[i]}),
                 details=details[i],
@@ -244,10 +316,15 @@ def _isolation_scores(table: Table, names: list[str], config: AnomalyConfig) -> 
     for position, name in enumerate(names):
         values = table.load(name).numeric.copy()
         usable = np.isfinite(values)
+        if usable.any():
+            power = _POWERS[_choose_scale(values[usable])]
+            values[usable] = values[usable] if power == 1 else _power(values[usable], power)
         values[~usable] = np.median(values[usable]) if usable.any() else 0.0
         limit = np.finfo(np.float32).max / 2
         matrix[:, position] = np.clip(values, -limit, limit)
     forest = IsolationForest(n_estimators=config.forest_trees, max_samples="auto", random_state=config.seed)
+    # Trees cut at random between the smallest and largest value, so a long tail
+    # would absorb most cuts. The compressed scale spreads them evenly.
     forest.fit(matrix)
     scores = np.empty(len(matrix))
     for start in range(0, len(matrix), 100_000):

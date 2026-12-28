@@ -10,6 +10,8 @@ from __future__ import annotations
 from .anomaly import AnomalyResult
 from .contracts.evaluator import ContractResult
 from .drift.detector import DriftClass, DriftResult, FeatureDrift
+from .drift.detector import format_p as _p
+from .gate import GateDecision
 from .profiling import DatasetProfile
 from .types import Model, Severity
 
@@ -96,7 +98,7 @@ def explain_feature(f: FeatureDrift) -> Explanation:
             ]
     if f.missingness.classification is not DriftClass.NONE:
         m = f.missingness
-        observed.append(f"Missing values went from {m.reference_fraction:.1%} to {m.current_fraction:.1%}.")
+        observed.append(f"Missing values went from {m.reference_fraction:.1%} to {m.current_fraction:.1%}{m.note}.")
         causes.append("A source stopped sending this field, or a join stopped matching.")
         steps.append(f"Find the first load in which '{f.feature}' was missing more often.")
     subject = "Label" if f.role == "label" else "Feature"
@@ -109,6 +111,40 @@ def explain_feature(f: FeatureDrift) -> Explanation:
         possible_causes=causes,
         next_steps=steps,
     )
+
+
+def plain_summary(
+    decision: GateDecision, contract: ContractResult | None, drift: DriftResult | None, explanations: list[Explanation]
+) -> list[str]:
+    """What the result means and what to do first, in a few sentences."""
+    status = decision.status.value
+    lines = [
+        {
+            "PASS": "You can use this version. Every release condition of the policy is met.",
+            "WARNING": "You can use this version, but look at the points below first.",
+            "BLOCK": "Do not train on this version or release it yet.",
+        }[status]
+    ]
+    # The score only repeats what the other findings already say.
+    findings = [f for f in [*decision.blocking, *decision.warnings] if f.check != "quality_score"]
+    if findings:
+        shown = findings[:3]
+        lines += [f.message for f in shown]
+        if len(findings) > len(shown):
+            more = len(findings) - len(shown)
+            lines.append(f"{more} more point{'s' if more > 1 else ''} {'are' if more > 1 else 'is'} listed below.")
+        sources = {f.evidence for f in shown}
+        steps = [e.next_steps[0] for e in explanations if e.source in sources and e.next_steps]
+        if steps:
+            lines.append(f"Start here: {steps[0]}")
+    unknown = []
+    if contract is None:
+        unknown.append("no contract said what valid values look like")
+    if drift is None:
+        unknown.append("nothing was compared with a reference")
+    if unknown:
+        lines.append(f"Keep in mind: {' and '.join(unknown)}.")
+    return lines
 
 
 def explain_all(
@@ -145,13 +181,66 @@ def explain_all(
                     severity=Severity.HIGH if m.classification is DriftClass.SIGNIFICANT else Severity.MEDIUM,
                     headline=f"'{n.column}' is missing at a different rate than in the reference.",
                     observed=[
-                        f"Missing values went from {m.reference_fraction:.1%} to {m.current_fraction:.1%}.",
+                        f"Missing values went from {m.reference_fraction:.1%} to {m.current_fraction:.1%}{m.note}.",
                         n.reason,
                     ],
                     possible_causes=["A source stopped sending this field, or a join stopped matching."],
                     next_steps=[f"Find the first load in which '{n.column}' was missing more often."],
                 )
             )
+    for pair in drift.relationships if drift else []:
+        items.append(
+            Explanation(
+                subject=f"{pair.a} and {pair.b}",
+                source=f"drift.relationships.{pair.a}.{pair.b}",
+                severity=pair.severity,
+                headline=f"{pair.pair} no longer go together as they did.",
+                observed=[
+                    f"Their correlation went from {pair.reference:+.2f} to {pair.current:+.2f} (adjusted p {_p(pair.q_value)}).",
+                    "Each column can look unchanged on its own while this happens.",
+                ],
+                possible_causes=[
+                    "Rows were joined, sorted or shuffled wrongly, so values ended up on the wrong record.",
+                    "One of the two columns is now computed differently or filled with defaults.",
+                    "The population changed.",
+                ],
+                next_steps=[
+                    f"Pick a few records and compare '{pair.a}' and '{pair.b}' with the source system.",
+                    "Check recent joins and sorts in the pipeline before training: a model relies on such relations.",
+                ],
+            )
+        )
+    for c in profile.columns:
+        certain = [p for p in c.placeholders if p.certain]
+        if certain:
+            items.append(
+                Explanation(
+                    subject=c.name,
+                    source=f"profile.columns.{c.name}.placeholders",
+                    severity=Severity.HIGH if c.hidden_missing >= 0.05 * c.count else Severity.MEDIUM,
+                    headline=f"'{c.name}' holds placeholders instead of missing values.",
+                    observed=[f"'{p.value}' appears {p.count:,} times ({p.fraction:.1%}). {p.reason}" for p in certain],
+                    possible_causes=["The export writes a filler where nothing was known."],
+                    next_steps=[
+                        "Turn these values into real missing values before computing means or training.",
+                        "Add a range or allowed-values rule so that new placeholders are caught.",
+                    ],
+                )
+            )
+    for hint in profile.leakage:
+        items.append(
+            Explanation(
+                subject=hint.column,
+                source="profile.leakage",
+                severity=Severity.HIGH,
+                headline=f"'{hint.column}' may give the label away.",
+                observed=[hint.message],
+                possible_causes=["It is a copy of the label, or it is recorded after the outcome is known."],
+                next_steps=[
+                    f"Ask when '{hint.column}' is filled in. If that is after the outcome, leave it out of training."
+                ],
+            )
+        )
     if drift:
         for change in drift.schema_changes:
             items.append(
