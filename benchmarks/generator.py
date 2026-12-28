@@ -156,6 +156,27 @@ def invalid_values(frame: pd.DataFrame, rng: np.random.Generator) -> list[Fault]
     return [Fault("invalid_values", column, strength)]
 
 
+def broken_relation(frame: pd.DataFrame, rng: np.random.Generator) -> list[Fault]:
+    """Put the values of one column on the wrong rows, as a wrong sort or join does.
+
+    Every column keeps its exact distribution. Only the relations to it are lost.
+    """
+    column = str(rng.choice(["plan", "monthly_charges", "usage_gb", "support_calls"]))
+    frame[column] = rng.permutation(frame[column].to_numpy())
+    return [Fault("broken_relation", column, 1.0)]
+
+
+def leaked_label(frame: pd.DataFrame, rng: np.random.Generator) -> list[Fault]:
+    """Add a column that is filled in after the outcome is known, wrong in up to 1% of the rows."""
+    strength = float(rng.uniform(0.0, 0.01))
+    known = np.where(rng.random(len(frame)) < strength, 1 - frame[TARGET], frame[TARGET])
+    if rng.random() < 0.5:
+        frame["account_state"] = np.where(known == 1, "closed", "open")
+    else:
+        frame["days_since_exit"] = np.where(known == 1, rng.integers(1, 90, len(frame)), 0)
+    return [Fault("leaked_label", str(frame.columns[-1]), strength)]
+
+
 FAULTS: dict[str, Callable[[pd.DataFrame, np.random.Generator], list[Fault]]] = {
     "missing_spike": missing_spike,
     "duplicate_rows": duplicate_rows,
@@ -166,6 +187,8 @@ FAULTS: dict[str, Callable[[pd.DataFrame, np.random.Generator], list[Fault]]] = 
     "schema_change": schema_change,
     "class_imbalance": class_imbalance,
     "invalid_values": invalid_values,
+    "broken_relation": broken_relation,
+    "leaked_label": leaked_label,
 }
 
 

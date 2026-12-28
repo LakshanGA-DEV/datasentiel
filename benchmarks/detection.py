@@ -33,7 +33,9 @@ import pandas as pd
 from scipy import stats
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "backend")]
+#: Set DS_BENCHMARK_ENGINE to the ``backend`` folder of another release to measure that one.
+ENGINE = os.environ.get("DS_BENCHMARK_ENGINE", str(ROOT / "backend"))
+sys.path[:0] = [str(ROOT), ENGINE]
 
 from datasentinel_engine.anomaly import AnomalyConfig
 from datasentinel_engine.contracts.suggest import suggest_contract
@@ -186,6 +188,17 @@ def _evaluate(job: tuple[str, int, int, str | None]) -> tuple[Record, list[Recor
         named = {c.column for c in drift.schema_changes}
         judge("datasentinel", "schema_change", None, fault is not None, (fault.column in named if fault else bool(named), None))
 
+    # A relation that broke, and a column that gives the label away. Release 1.0 had neither check.
+    if kind in ("broken_relation", "clean"):
+        fault = truth.get("broken_relation")
+        pairs = [{r.a, r.b} for r in getattr(drift, "relationships", [])]
+        hit = any(fault.column in p for p in pairs) if fault else bool(pairs)
+        judge("datasentinel", "broken_relation", None, fault is not None, (hit, None))
+    if kind in ("leaked_label", "clean"):
+        fault = truth.get("leaked_label")
+        named = {h.column for h in getattr(result.profile, "leakage", [])}
+        judge("datasentinel", "leaked_label", None, fault is not None, (fault.column in named if fault else bool(named), None))
+
     # Impossible values: per column by contract, per row by anomaly detection.
     if kind in ("invalid_values", "clean"):
         fault = truth.get("invalid_values")
@@ -220,6 +233,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--keep-samples", metavar="DIR", help="also store the samples, for evidently_baseline.py")
+    parser.add_argument("--no-shifts", action="store_true", help="leave out the sensitivity curve")
     parser.add_argument("--output", type=Path, default=RESULTS)
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
@@ -232,7 +246,7 @@ def main() -> None:
         for kind in ("clean", *FAULTS, "multiple"):
             count = config.clean_seeds if kind == "clean" else config.seeds
             jobs += [(kind, rows, FIRST_SEED + i, args.keep_samples) for i in range(count)]
-        for shift in config.shifts:
+        for shift in config.shifts if not args.no_shifts else ():
             jobs += [(f"shift:{shift}", rows, FIRST_SEED + 50_000 + i, args.keep_samples) for i in range(config.shift_seeds)]
 
     environment = describe()  # The revision that is being measured, not the one checked out at the end.

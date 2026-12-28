@@ -6,8 +6,10 @@ from dataclasses import dataclass
 
 #: Evaluation seeds start here. Tests and development used other seeds. A first
 #: evaluation on seeds from 910,000 led to two corrections of the drift rule for
-#: small samples, so those seeds were retired and the results come from new ones.
-FIRST_SEED = 930_000
+#: small samples, so those seeds were retired. Release 1.0 was measured on seeds
+#: from 930,000. The thresholds of release 1.1 were chosen on seeds below 10,000,
+#: and both releases were then measured on the seeds below, which nobody had used.
+FIRST_SEED = 950_000
 
 #: Columns every detector judges. Identifiers and dates are left out for all.
 NUMERIC = ("age", "income", "tenure_months", "monthly_charges", "usage_gb", "support_calls")
