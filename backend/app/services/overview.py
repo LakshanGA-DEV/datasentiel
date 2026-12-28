@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, undefer
 
-from ..models import Analysis, AnalysisKind, AuditEvent, Dataset, DatasetVersion, Job, RunStatus, utcnow
+from ..models import Analysis, AnalysisKind, ApiKey, AuditEvent, Dataset, DatasetVersion, Job, RunStatus, utcnow
 from ..schemas import (
     AuditOut,
     Counted,
@@ -18,6 +18,7 @@ from ..schemas import (
     NotificationsOut,
     OverviewOut,
     QueueState,
+    SetupOut,
     TrendPoint,
 )  # fmt: skip
 from ..security import Caller
@@ -77,6 +78,7 @@ def build(session: Session, caller: Caller, days: int) -> OverviewOut:
             classification=body["classification"],
             compared=body["compared_features"],
             drifted=len(body["significant_features"]) + len(body["potential_features"]),
+            relations_changed=len(body.get("relationships", [])),
             max_psi=max((f["psi"] for f in features if f["psi"] is not None), default=None),
             max_ks=max(ks, default=None),
             top_feature=next((f for f in plotted if f["kind"] == "numeric"), plotted[0] if plotted else None),
@@ -141,7 +143,26 @@ def build(session: Session, caller: Caller, days: int) -> OverviewOut:
             for a in reversed(trend)
         ],
         activity=[AuditOut.model_validate(e) for e in activity],
+        setup=_setup(session, caller, active),
         queue=QueueState(queued=queued, running=running, failed_in_range=failed or 0, last_heartbeat=heartbeat),
+    )  # fmt: skip
+
+
+def _setup(session: Session, caller: Caller, active: list[Any]) -> SetupOut:
+    """How far the workspace has come, for the first-steps list."""
+
+    def exists(*where: Any) -> bool:
+        return bool(session.scalar(select(func.count()).where(*where)))
+
+    return SetupOut(
+        dataset=exists(*active, Dataset.id.is_not(None)),
+        contract=exists(*active, Dataset.contract_id.is_not(None)),
+        baseline=exists(*active, Dataset.baseline_version_id.is_not(None)),
+        analysis=exists(
+            Analysis.workspace_id == caller.workspace_id, Analysis.kind == AnalysisKind.FULL,
+            Analysis.status == RunStatus.COMPLETED,
+        ),
+        api_key=exists(ApiKey.workspace_id == caller.workspace_id, ApiKey.revoked_at.is_(None)),
     )  # fmt: skip
 
 

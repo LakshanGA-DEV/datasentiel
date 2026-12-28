@@ -7,9 +7,12 @@ import logging
 import re
 import time
 import uuid
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -32,8 +35,19 @@ _HEADERS = [
     (b"cache-control", b"no-store"),
     (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),
 ]
-#: The interactive reference loads its viewer from a CDN.
 _DOCS = "/api/v1/docs"
+#: The interactive reference comes from this server as well and may load nothing else.
+_DOCS_POLICY = (
+    b"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    b"connect-src 'self'; frame-ancestors 'none'"
+)
+_DOCS_PAGE = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>DataSentinel API</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="{_DOCS}/files/swagger-ui.css"></head>
+<body><div id="swagger-ui"></div>
+<script src="{_DOCS}/files/swagger-ui-bundle.js"></script><script src="{_DOCS}/files/start.js"></script></body></html>
+"""
 
 
 class _BodyTooLarge(Exception):
@@ -72,10 +86,11 @@ class RequestGuard:
                 answered = True
                 status = message["status"]
                 present = {name.lower() for name, _ in message["headers"]}
-                if scope["path"] == _DOCS:
-                    present.add(b"content-security-policy")
+                docs = [(b"content-security-policy", _DOCS_POLICY)] if scope["path"] == _DOCS else []
+                present |= {name for name, _ in docs}
                 message["headers"] = [
                     *message["headers"],
+                    *docs,
                     *((n, v) for n, v in _HEADERS if n not in present),
                     (b"x-request-id", request_id.encode()),
                 ]
@@ -128,18 +143,24 @@ def create_app() -> FastAPI:
     logs.configure(settings.log_level)
     app = FastAPI(
         title="DataSentinel API",
-        version="1.0.0",
+        version="1.1.0",
         description=(
             "Data reliability checks for machine learning datasets.\n\n"
             "Authenticate with `Authorization: Bearer <API key>`. Every error has the same shape: "
             '`{"error": {"code", "message", "details", "request_id"}}`.'
         ),
         openapi_url="/api/v1/openapi.json",
-        docs_url=_DOCS,
+        docs_url=None,
         redoc_url=None,
         responses={422: {"model": ErrorResponse}, 401: {"model": ErrorResponse}},
     )
     errors.install(app)
+    app.mount(f"{_DOCS}/files", StaticFiles(directory=Path(__file__).parent / "static" / "swagger-ui"))
+
+    @app.get(_DOCS, include_in_schema=False)
+    def docs() -> HTMLResponse:
+        return HTMLResponse(_DOCS_PAGE)
+
     app.include_router(system.health)
     for module in (auth, datasets, documents, analyses, system):
         app.include_router(module.router, prefix="/api/v1")

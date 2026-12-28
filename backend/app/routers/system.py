@@ -140,6 +140,7 @@ SAMPLES = [
     ("customers_v2_healthy.csv", "Next extract from the same population"),
     ("customers_v3_drifted.csv", "Income and channel mix changed; usage partly missing"),
     ("customers_v4_broken.csv", "Duplicates, invalid values, missing income and malformed rows"),
+    ("customers_v5_misaligned.csv", "Values on the wrong rows, and a column that gives the label away"),
 ]
 
 
@@ -157,7 +158,7 @@ def load_samples(caller: Editor, session: SessionDep) -> list[DatasetOut]:
             if dataset is None:
                 dataset, version = datasets.create_dataset(
                     session, caller, upload, name="Sample customers", project="samples", target="churned",
-                    description="Synthetic customer records in four versions, from clean to broken.",
+                    description="Synthetic customer records in five versions, from clean to broken.",
                 )  # fmt: skip
                 dataset.baseline_version_id = version.id
                 created.append(dataset)

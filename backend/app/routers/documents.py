@@ -19,6 +19,7 @@ from ..schemas import (
     PolicyOut,
     PolicyVersionIn,
     PolicyVersionOut,
+    RuleIn,
 )  # fmt: skip
 from ..security import Editor, Owner, SessionDep, Viewer
 from ..services import documents
@@ -88,6 +89,21 @@ def save_contract(contract_id: uuid.UUID, body: ContractVersionIn, caller: Edito
     return documents.contract_out(item)
 
 
+@router.post("/contracts/{contract_id}/rules", status_code=201, tags=["Contracts"])
+def add_rule(contract_id: uuid.UUID, body: RuleIn, caller: Editor, session: SessionDep) -> ContractOut:
+    """Add one rule, or replace the rule with the same id, as a new version."""
+    item = documents.add_rule(session, caller, contract_id, body.rule, body.note)
+    session.commit()
+    return documents.contract_out(item)
+
+
+@router.post("/contracts/{contract_id}/restore", tags=["Contracts"])
+def restore_contract(contract_id: uuid.UUID, caller: Editor, session: SessionDep) -> ContractOut:
+    item = documents.restore(session, caller, Contract, contract_id)
+    session.commit()
+    return documents.contract_out(item)
+
+
 @router.get("/contracts/{contract_id}/analyses", tags=["Contracts"])
 def contract_history(
     contract_id: uuid.UUID, caller: Viewer, session: SessionDep, limit: Limit = 20, offset: Offset = 0
@@ -136,6 +152,13 @@ def rename_policy(policy_id: uuid.UUID, body: NamedUpdate, caller: Editor, sessi
 def archive_policy(policy_id: uuid.UUID, caller: Editor, session: SessionDep) -> None:
     documents.archive(session, caller, Policy, policy_id)
     session.commit()
+
+
+@router.post("/policies/{policy_id}/restore", tags=["Policies"])
+def restore_policy(policy_id: uuid.UUID, caller: Editor, session: SessionDep) -> PolicyOut:
+    item = documents.restore(session, caller, Policy, policy_id)
+    session.commit()
+    return documents.policy_out(item)
 
 
 @router.get("/policies/{policy_id}/versions", tags=["Policies"])

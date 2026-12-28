@@ -35,6 +35,8 @@ class DecisionOut(Model):
     policy: DocumentRef | None
     config: dict[str, object]
     decision: GateDecision
+    #: What the decision means and what to do first, in a few sentences.
+    in_plain_words: list[str]
 
 
 def _finished(analysis: Analysis) -> AnalysisResult:
@@ -94,6 +96,7 @@ def get_decision(analysis_id: uuid.UUID, caller: Viewer, session: SessionDep) ->
         completed_at=a.completed_at.isoformat() if a.completed_at else "",
         engine_version=a.engine_version, dataset=s.dataset, reference=s.reference, contract=s.contract,
         policy=s.policy, config=a.config, decision=result.decision,
+        in_plain_words=result.summary,
     )  # fmt: skip
 
 

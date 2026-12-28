@@ -259,6 +259,48 @@ Archive a dataset. Its versions and analyses remain readable.
 
 Returns `204`.
 
+### `POST /datasets/{dataset_id}/restore`
+
+Bring an archived dataset back.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `dataset_id` | uuid | yes | in path.  |
+
+Returns `200`: DatasetOut.
+
+### `GET /datasets/{dataset_id}/erasure`
+
+What erasing the dataset would remove. Changes nothing.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `dataset_id` | uuid | yes | in path.  |
+
+Returns `200`: ErasurePreview.
+
+### `POST /datasets/{dataset_id}/erasure`
+
+Delete the dataset, its files, versions and analyses for good. Owners only.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `dataset_id` | uuid | yes | in path.  |
+| `confirm` | string | yes | The dataset's name, typed again. |
+
+Returns `200`: ErasurePreview.
+
+### `GET /datasets/{dataset_id}/history`
+
+Size, quality and drift of each version, oldest first. Name a ``column`` to follow it as well.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `dataset_id` | uuid | yes | in path.  |
+| `column` | string or null |  | in query.  |
+
+Returns `200`: HistoryOut.
+
 ### `GET /datasets/{dataset_id}/versions`
 
 List Versions
@@ -318,6 +360,16 @@ Profile
 | `version_id` | uuid | yes | in path.  |
 
 Returns `200`: ProfileOut.
+
+### `GET /dataset-versions/{version_id}/cleaning`
+
+Repairs for the problems in the profile, as a pandas script to run on your own copy.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `version_id` | uuid | yes | in path.  |
+
+Returns `200`: CleaningPlan.
 
 ### `POST /dataset-versions/{version_id}/contract-draft`
 
@@ -452,6 +504,28 @@ Save edited rules as a new version. Earlier versions never change.
 
 Returns `201`: ContractOut.
 
+### `POST /contracts/{contract_id}/rules`
+
+Add one rule, or replace the rule with the same id, as a new version.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `contract_id` | uuid | yes | in path.  |
+| `rule` | any | yes |  |
+| `note` | string |  |  |
+
+Returns `201`: ContractOut.
+
+### `POST /contracts/{contract_id}/restore`
+
+Restore Contract
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `contract_id` | uuid | yes | in path.  |
+
+Returns `200`: ContractOut.
+
 ### `GET /contracts/{contract_id}/analyses`
 
 Validation history: every analysis that used this contract.
@@ -524,6 +598,16 @@ Archive Policy
 | `policy_id` | uuid | yes | in path.  |
 
 Returns `204`.
+
+### `POST /policies/{policy_id}/restore`
+
+Restore Policy
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `policy_id` | uuid | yes | in path.  |
+
+Returns `200`: PolicyOut.
 
 ### `GET /policies/{policy_id}/versions`
 

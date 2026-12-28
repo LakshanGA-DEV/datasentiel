@@ -15,6 +15,7 @@ import socket
 import time
 import uuid
 from datetime import timedelta
+from multiprocessing.process import BaseProcess
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -56,7 +57,8 @@ def _finish(analysis_id: uuid.UUID, status: RunStatus, code: str | None, message
         session.execute(
             update(Analysis)
             .where(Analysis.id == analysis_id, Analysis.status.in_([RunStatus.QUEUED, RunStatus.RUNNING]))
-            .values(status=status.value, stage=None, error_code=code, error_message=message, completed_at=utcnow())
+            # The stage stays: it tells where a failed run stopped.
+            .values(status=status.value, error_code=code, error_message=message, completed_at=utcnow())
         )
         session.execute(
             update(Job)
@@ -66,6 +68,14 @@ def _finish(analysis_id: uuid.UUID, status: RunStatus, code: str | None, message
         session.commit()
 
 
+def _stop(process: BaseProcess) -> None:
+    process.terminate()
+    process.join(5)
+    if process.is_alive():
+        process.kill()
+        process.join()
+
+
 class Worker:
     def __init__(self) -> None:
         self.name = f"{socket.gethostname()}:{os.getpid()}"
@@ -73,7 +83,7 @@ class Worker:
         # A fork server starts children fast without copying the parent's
         # database connections or threads.
         self.processes = multiprocessing.get_context("forkserver")
-        self.processes.set_forkserver_preload(["app.worker"])
+        self.processes.set_forkserver_preload(["app.services.analyses"])
 
     def recover(self) -> int:
         """Requeue jobs whose worker went silent; give up after the last attempt."""
@@ -126,8 +136,9 @@ class Worker:
             session.commit()
             return job.analysis_id
 
-    def _beat(self, analysis_id: uuid.UUID) -> bool:
-        """Record a heartbeat. Returns whether cancellation was requested."""
+    def _beat(self, analysis_id: uuid.UUID) -> bool | None:
+        """Record a heartbeat. Returns whether cancellation was requested, or
+        None when the job is no longer ours: erased, or taken over."""
         with session_factory()() as session:
             requested = session.scalar(
                 update(Job)
@@ -136,7 +147,7 @@ class Worker:
                 .returning(Job.cancel_requested)
             )
             session.commit()
-            return bool(requested)
+            return requested
 
     def run_once(self) -> bool:
         """Claim and run one job. Returns False when the queue is empty."""
@@ -161,16 +172,17 @@ class Worker:
             elif now >= next_beat:
                 next_beat = now + 2
                 try:
-                    if self._beat(analysis_id):
+                    cancelled = self._beat(analysis_id)
+                    if cancelled:
                         outcome = (RunStatus.CANCELLED, None, None)
+                    elif cancelled is None:
+                        log.warning("job was taken away", extra={"analysis_id": str(analysis_id)})
+                        _stop(process)
+                        return True
                 except SQLAlchemyError:
                     log.warning("heartbeat failed", extra={"analysis_id": str(analysis_id)})
             if outcome:
-                process.terminate()
-                process.join(5)
-                if process.is_alive():
-                    process.kill()
-                    process.join()
+                _stop(process)
         if outcome is None and process.exitcode != 0:
             log.error("job process died", extra={"analysis_id": str(analysis_id), "exit_code": process.exitcode})
             outcome = (

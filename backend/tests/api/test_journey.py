@@ -144,7 +144,7 @@ def test_lineage_graph(api, work, prepared):
 def test_samples_are_real_datasets(api, work):
     created = api.ok("POST", "/samples")
     assert [d["name"] for d in created] == ["Sample customers", "Sample orders"]
-    assert work() == 5
+    assert work() == 6
     a = analyse(api, work, dataset="Sample customers", kind="drift")
     assert a["status"] == "completed"
     api.refused(409, "POST", "/samples")

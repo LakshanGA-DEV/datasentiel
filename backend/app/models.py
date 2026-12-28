@@ -1,8 +1,9 @@
 """Database tables.
 
 Rows in ``contract_versions``, ``policy_versions`` and ``audit_events`` never
-change after insert, and neither does a completed analysis. Triggers created
-by the first migration enforce this inside PostgreSQL.
+change after insert, and neither does a completed analysis. Triggers created by
+the migrations enforce this inside PostgreSQL. The only exception is an erasure
+(see ``services/erasure.py``), which removes a dataset with all its analyses.
 """
 
 from __future__ import annotations
@@ -194,12 +195,14 @@ class Dataset(_Named, Base):
 
 class DatasetVersion(Base):
     __tablename__ = "dataset_versions"
-    __table_args__ = (UniqueConstraint("dataset_id", "number"), UniqueConstraint("dataset_id", "sha256"))
+    __table_args__ = (UniqueConstraint("dataset_id", "number"), UniqueConstraint("dataset_id", "sha256", "reading_key"))
     id: Id = primary_key()
     dataset_id: Id = mapped_column(ForeignKey("datasets.id"))
     number: Mapped[int]
     parent_version_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("dataset_versions.id"))
     sha256: Mapped[str] = mapped_column(String(64), index=True)
+    #: Encoding and delimiter. The same bytes read another way are another version.
+    reading_key: Mapped[str] = mapped_column(String(40))
     schema_fingerprint: Mapped[str] = mapped_column(String(64))
     filename: Mapped[str] = mapped_column(String(255))
     file_format: Mapped[str] = mapped_column(String(16))

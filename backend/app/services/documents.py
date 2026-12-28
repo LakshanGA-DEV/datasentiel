@@ -12,7 +12,9 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from datasentinel_engine.contracts import Contract as ContractBody
 from datasentinel_engine.contracts import suggest_contract
+from datasentinel_engine.contracts.models import MAX_RULES, Rule
 from datasentinel_engine.gate import GatePolicy, canonical_hash
 from datasentinel_engine.profiling import DatasetProfile
 from datasentinel_engine.types import Model
@@ -132,6 +134,28 @@ def archive(session: Session, caller: Caller, kind: Any, key: uuid.UUID) -> None
     if item.archived_at is None:
         item.archived_at = utcnow()
         audit(session, caller, f"{_LABEL[kind]}.archived", _LABEL[kind], item.id, f"Archived '{item.name}'.")
+
+
+def restore[T: (Contract, Policy)](session: Session, caller: Caller, kind: type[T], key: uuid.UUID) -> T:
+    item = find(session, caller, kind, key)
+    if item.archived_at is not None:
+        _check_name(session, caller, kind, item.name)
+        item.archived_at = None
+        audit(session, caller, f"{_LABEL[kind]}.restored", _LABEL[kind], item.id, f"Restored '{item.name}'.")
+        session.flush()
+    return item
+
+
+def add_rule(session: Session, caller: Caller, key: uuid.UUID, rule: Rule, note: str) -> Contract:
+    """Append one rule, or replace the rule with the same id, as a new version."""
+    item = find(session, caller, Contract, key, lock=True)
+    body = ContractBody.model_validate(item.versions[0].body)
+    rules = [rule if r.id == rule.id else r for r in body.rules]
+    if rule.id not in {r.id for r in body.rules}:
+        rules.append(rule)
+    if len(rules) > MAX_RULES:
+        raise conflict(f"A contract holds up to {MAX_RULES:,} rules.")
+    return add_version(session, caller, Contract, key, ContractBody(rules=rules), note or f"Added rule {rule.id}")
 
 
 def set_default_policy(session: Session, caller: Caller, key: uuid.UUID) -> Policy:

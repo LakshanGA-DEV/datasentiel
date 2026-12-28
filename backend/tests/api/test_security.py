@@ -350,3 +350,16 @@ def test_health():
     api = client()
     assert api.get("/healthz").json()["status"] == "ok"
     assert api.get("/readyz").json()["checks"] == {"database": "ok", "redis": "ok", "storage": "ok"}
+
+
+def test_api_reference_loads_nothing_from_other_hosts(api):
+    page = api.get("/api/v1/docs")
+    assert page.status_code == 200
+    assert "http://" not in page.text
+    assert "https://" not in page.text
+    policy = page.headers["content-security-policy"]
+    assert "script-src 'self';" in policy
+    for name in ("swagger-ui.css", "swagger-ui-bundle.js", "start.js"):
+        assert f"/api/v1/docs/files/{name}" in page.text
+        assert api.get(f"/api/v1/docs/files/{name}").status_code == 200
+    assert api.get("/api/v1/docs/files/../main.py").status_code == 404

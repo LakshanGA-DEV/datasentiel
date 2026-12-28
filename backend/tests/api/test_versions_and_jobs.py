@@ -17,9 +17,10 @@ from sqlalchemy.exc import DBAPIError
 
 from app import worker as worker_module
 from app.config import get_settings
-from app.db import get_engine
+from app.db import get_engine, session_factory
 from app.models import utcnow
 from app.queue import get_redis
+from app.services.analyses import execute
 from app.worker import Worker
 
 SMALL = b"a,b\n1,x\n2,y\n3,z\n"
@@ -146,6 +147,29 @@ def test_cancel_running_and_queued(api, monkeypatch):
     assert api.ok("POST", f"/analyses/{waiting}/cancel")["status"] == "cancelled"
     assert Worker().run_once() is False
     api.refused(409, "POST", f"/analyses/{waiting}/cancel")
+
+
+def test_worker_lets_go_of_a_job_that_was_taken_over(api, monkeypatch):
+    analysis = api.upload(SMALL)["profile_analysis_id"]
+    monkeypatch.setattr(worker_module, "_child", _hang)
+    runner = threading.Thread(target=Worker().run_once)
+    runner.start()
+    while api.ok("GET", f"/analyses/{analysis}/status")["status"] != "running":
+        time.sleep(0.05)
+    sql("UPDATE jobs SET worker = 'another'")
+    runner.join(15)
+    assert not runner.is_alive()
+    # The new owner reports the outcome, not the one that lost the job.
+    assert api.ok("GET", f"/analyses/{analysis}/status")["status"] == "running"
+
+
+def test_result_of_an_ended_run_is_dropped(api):
+    analysis = api.upload(SMALL)["profile_analysis_id"]
+    assert Worker().claim()
+    sql("UPDATE analyses SET status = 'cancelled'")
+    with session_factory()() as session:
+        execute(session, uuid.UUID(analysis))
+    assert api.ok("GET", f"/analyses/{analysis}/status")["status"] == "cancelled"
 
 
 def test_missing_file_is_a_clear_failure(api, work):

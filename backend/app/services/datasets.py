@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from datasentinel_engine.errors import EngineError
 from datasentinel_engine.ingestion import IngestOptions, Table, ingest_file
-from datasentinel_engine.ingestion.service import IngestResult
+from datasentinel_engine.ingestion.service import IngestResult, reading_key
 from datasentinel_engine.schema import schema_fingerprint
 
 from .. import storage
@@ -210,7 +210,8 @@ def add_version(
         original = folder / "original"
         size, sha = storage.save_stream(upload.stream, original, settings.max_upload_bytes)
         versions = list(dataset.versions)
-        existing = next((v for v in versions if v.sha256 == sha), None)
+        how = reading_key(original, filename, upload.options)
+        existing = next((v for v in versions if (v.sha256, v.reading_key) == (sha, how)), None)
         if existing is not None:
             storage.remove(folder)
             return existing, True
@@ -223,7 +224,7 @@ def add_version(
         version = DatasetVersion(
             id=version_id, dataset_id=dataset.id, number=versions[0].number + 1 if versions else 1,
             parent_version_id=parent_id or (versions[0].id if versions else None),
-            sha256=sha, schema_fingerprint=schema_fingerprint(result.columns), filename=filename,
+            sha256=sha, reading_key=how, schema_fingerprint=schema_fingerprint(result.columns), filename=filename,
             file_format=result.file_format, size_bytes=size, row_count=result.row_count,
             column_count=len(result.columns), storage_key=key, ingest=result.model_dump(mode="json"),
             source=upload.source, note=upload.note, created_by=caller.user.id,
@@ -247,6 +248,13 @@ def add_version(
     except BaseException:
         storage.remove(folder)
         raise
+
+
+def restore(session: Session, caller: Caller, dataset: Dataset) -> None:
+    if dataset.archived_at is not None:
+        check_name(session, caller, dataset.name)
+        dataset.archived_at = None
+        audit(session, caller, "dataset.restored", "dataset", dataset.id, f"Restored '{dataset.name}'.")
 
 
 def archive(session: Session, caller: Caller, dataset: Dataset) -> None:

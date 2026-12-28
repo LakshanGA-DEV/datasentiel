@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, Form, Query, UploadFile
 from sqlalchemy import or_, select
 
+from datasentinel_engine.cleaning import CleaningPlan, cleaning_plan
 from datasentinel_engine.ingestion import IngestOptions
 from datasentinel_engine.profiling import DatasetProfile
 from datasentinel_engine.types import clip_text
@@ -19,6 +20,9 @@ from ..schemas import (
     ContractOut,
     DatasetOut,
     DatasetUpdate,
+    ErasureIn,
+    ErasurePreview,
+    HistoryOut,
     LineageOut,
     LinkIn,
     LinkOut,
@@ -29,8 +33,8 @@ from ..schemas import (
     VersionOut,
     VersionSummary,
 )  # fmt: skip
-from ..security import Caller, Editor, SessionDep, Viewer, limit_rate
-from ..services import analyses, datasets, documents, lineage
+from ..security import Caller, Editor, Owner, SessionDep, Viewer, limit_rate
+from ..services import analyses, datasets, documents, erasure, history, lineage
 from ..services.common import audit, like, paginate
 
 router = APIRouter(tags=["Datasets"])
@@ -167,6 +171,34 @@ def archive_dataset(dataset_id: uuid.UUID, caller: Editor, session: SessionDep) 
     session.commit()
 
 
+@router.post("/datasets/{dataset_id}/restore")
+def restore_dataset(dataset_id: uuid.UUID, caller: Editor, session: SessionDep) -> DatasetOut:
+    """Bring an archived dataset back."""
+    dataset = datasets.find_dataset(session, caller, dataset_id, lock=True)
+    datasets.restore(session, caller, dataset)
+    session.commit()
+    return datasets.dataset_out(session, dataset)
+
+
+@router.get("/datasets/{dataset_id}/erasure")
+def preview_erasure(dataset_id: uuid.UUID, caller: Owner, session: SessionDep) -> ErasurePreview:
+    """What erasing the dataset would remove. Changes nothing."""
+    return erasure.preview(session, datasets.find_dataset(session, caller, dataset_id))
+
+
+@router.post("/datasets/{dataset_id}/erasure")
+def erase_dataset(dataset_id: uuid.UUID, body: ErasureIn, caller: Owner, session: SessionDep) -> ErasurePreview:
+    """Delete the dataset, its files, versions and analyses for good. Owners only."""
+    dataset = datasets.find_dataset(session, caller, dataset_id, lock=True)
+    return erasure.erase(session, caller, dataset, body.confirm)
+
+
+@router.get("/datasets/{dataset_id}/history")
+def get_history(dataset_id: uuid.UUID, caller: Viewer, session: SessionDep, column: str | None = None) -> HistoryOut:
+    """Size, quality and drift of each version, oldest first. Name a ``column`` to follow it as well."""
+    return history.build(session, datasets.find_dataset(session, caller, dataset_id), column)
+
+
 @router.get("/datasets/{dataset_id}/versions")
 def list_versions(
     dataset_id: uuid.UUID, caller: Viewer, session: SessionDep, limit: Limit = 50, offset: Offset = 0
@@ -225,6 +257,20 @@ def profile(version_id: uuid.UUID, caller: Viewer, session: SessionDep) -> Profi
     if version.profile is None:
         raise ApiError(409, "not_ready", "The profile is not ready yet. Profiling starts after each upload.")
     return ProfileOut(version_id=version.id, profile=DatasetProfile.model_validate(version.profile))
+
+
+@router.get("/dataset-versions/{version_id}/cleaning")
+def get_cleaning_plan(version_id: uuid.UUID, caller: Viewer, session: SessionDep) -> CleaningPlan:
+    """Repairs for the problems in the profile, as a pandas script to run on your own copy."""
+    version = datasets.find_version(session, caller, version_id)
+    if version.profile is None:
+        raise ApiError(409, "not_ready", "The profile is not ready yet. Profiling starts after each upload.")
+    return cleaning_plan(
+        DatasetProfile.model_validate(version.profile),
+        f"{version.dataset.name} v{version.number}",
+        version.ingest.get("delimiter"),
+        version.ingest.get("encoding"),
+    )
 
 
 @router.post("/dataset-versions/{version_id}/contract-draft", status_code=201)

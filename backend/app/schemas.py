@@ -9,10 +9,12 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from datasentinel_engine.contracts import Contract
+from datasentinel_engine.contracts.models import Rule
 from datasentinel_engine.gate import GatePolicy
 from datasentinel_engine.ingestion.service import IngestResult
 from datasentinel_engine.pipeline import AnalysisConfig, AnalysisResult
 from datasentinel_engine.profiling import DatasetProfile
+from datasentinel_engine.types import LogicalType
 
 from .models import AnalysisKind, Role, RunStatus
 
@@ -202,6 +204,59 @@ class DatasetUpdate(In):
     baseline_version_id: uuid.UUID | None = None
 
 
+class ErasureIn(In):
+    confirm: str = Field(max_length=200, description="The dataset's name, typed again.")
+
+
+class ErasurePreview(BaseModel):
+    """What erasing a dataset removes for good."""
+
+    name: str
+    versions: int
+    size_bytes: int
+    analyses: int
+    #: Analyses of other datasets that were compared with a version of this one.
+    analyses_of_other_datasets: int
+
+
+class HistoryPoint(BaseModel):
+    version_id: uuid.UUID
+    number: int
+    created_at: datetime
+    row_count: int
+    column_count: int
+    missing_fraction: float | None
+    duplicate_fraction: float | None
+    #: From the newest full analysis of the version, if there is one.
+    analysis_id: uuid.UUID | None
+    decision: Literal["PASS", "WARNING", "BLOCK"] | None
+    quality_score: float | None
+    drift: str | None
+    dimensions: dict[str, float | None]
+
+
+class ColumnPoint(BaseModel):
+    number: int
+    logical_type: LogicalType
+    missing_fraction: float
+    unique_count: int
+    placeholders: int
+    median: float | None
+    #: 5th and 95th percentile.
+    low: float | None
+    high: float | None
+    top_value: str | None
+    top_fraction: float | None
+
+
+class HistoryOut(BaseModel):
+    dataset_id: uuid.UUID
+    points: list[HistoryPoint]
+    columns: list[str]
+    column: str | None
+    series: list[ColumnPoint]
+
+
 class PreviewOut(BaseModel):
     columns: list[str]
     rows: list[dict[str, Any]]
@@ -226,6 +281,11 @@ class ContractIn(In):
 
 class ContractVersionIn(In):
     body: Contract
+    note: str = Field(default="", max_length=300)
+
+
+class RuleIn(In):
+    rule: Rule
     note: str = Field(default="", max_length=300)
 
 
@@ -443,6 +503,7 @@ class LatestDrift(BaseModel):
     classification: str
     compared: int
     drifted: int
+    relations_changed: int
     max_psi: float | None
     max_ks: float | None
     top_feature: dict[str, Any] | None
@@ -453,6 +514,16 @@ class QueueState(BaseModel):
     running: int
     failed_in_range: int
     last_heartbeat: datetime | None
+
+
+class SetupOut(BaseModel):
+    """Which first steps the workspace has done."""
+
+    dataset: bool
+    contract: bool
+    baseline: bool
+    analysis: bool
+    api_key: bool
 
 
 class OverviewOut(BaseModel):
@@ -472,3 +543,4 @@ class OverviewOut(BaseModel):
     trend: list[TrendPoint]
     activity: list[AuditOut]
     queue: QueueState
+    setup: SetupOut

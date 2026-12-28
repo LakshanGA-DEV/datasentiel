@@ -13,7 +13,7 @@ from datasentinel_engine.gate import GatePolicy
 from datasentinel_engine.ingestion.service import IngestResult
 from datasentinel_engine.pipeline import AnalysisConfig, AnalysisResult, run_analysis
 from datasentinel_engine.pipeline import Dataset as EngineDataset
-from datasentinel_engine.profiling import DatasetProfile
+from datasentinel_engine.profiling import PROFILE_VERSION, DatasetProfile
 from datasentinel_engine.report import ReportContext
 
 from ..errors import ApiError, conflict, not_found
@@ -280,7 +280,8 @@ def execute(session: Session, analysis_id: uuid.UUID) -> None:
         profile=DatasetProfile.model_validate(version.profile) if version.profile else None,
         on_stage=on_stage,
     )
-    if version.profile is None or a.kind == AnalysisKind.PROFILE:
+    outdated = (version.profile or {}).get("version", 1) != PROFILE_VERSION
+    if outdated or a.kind == AnalysisKind.PROFILE:
         version.profile = result.profile.model_dump(mode="json")
     values: dict[str, Any] = {"status": RunStatus.COMPLETED.value, "stage": None, "completed_at": utcnow()}
     if a.kind == AnalysisKind.PROFILE:
@@ -293,7 +294,18 @@ def execute(session: Session, analysis_id: uuid.UUID) -> None:
             "quality_score": result.decision.quality_score,
             "decision_hash": result.decision.decision_hash,
         }
-    session.execute(update(Analysis).where(Analysis.id == analysis_id).values(**values))
+    # Someone else may have ended the run meanwhile: it was cancelled, or another
+    # worker took over because this one looked dead. The first result stands.
+    stored = session.scalar(
+        update(Analysis)
+        .where(Analysis.id == analysis_id, Analysis.status == RunStatus.RUNNING)
+        .values(**values)
+        .returning(Analysis.id)
+    )
+    if stored is None:
+        session.rollback()
+        log.warning("analysis had already ended", extra={"analysis_id": str(analysis_id)})
+        return
     session.execute(update(Job).where(Job.analysis_id == analysis_id).values(status=RunStatus.COMPLETED.value))
     session.commit()
     log.info("analysis completed", extra={"analysis_id": str(analysis_id), "dataset_id": str(dataset.id)})
