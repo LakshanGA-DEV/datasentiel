@@ -65,27 +65,26 @@ async function shoot(name, path, { full = false, panel, before, on = page } = {}
     await on.evaluate(() => document.querySelector('[role="tab"]:focus')?.blur());
     await settle(on);
   }
+  const window = on.viewportSize();
+  if (panel || full) {
+    // A window as tall as the page, so that the sidebar reaches the end and nothing has to scroll.
+    const height = await on.evaluate(() => document.documentElement.scrollHeight);
+    await on.setViewportSize({ width: window.width, height: Math.max(height, window.height) });
+    await on.waitForTimeout(500);
+  }
   if (panel) {
     // The panel with some of the scene around it.
     const box = await on.locator("section, form, div.glass").filter({ has: on.getByRole("heading", { name: panel }) }).last();
-    await box.scrollIntoViewIfNeeded();
     await on.evaluate(() => document.querySelector("header.no-print")?.style.setProperty("visibility", "hidden"));
     await on.waitForTimeout(150);
     const area = await box.evaluate((node) => {
       const r = node.getBoundingClientRect();
-      return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height };
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
     });
     const pad = 20;
-    await save(on, name, { fullPage: true, clip: { x: Math.max(0, area.x - pad), y: Math.max(0, area.y - pad), width: area.width + 2 * pad, height: Math.min(area.height + 2 * pad, 1400) } });
-  } else if (full) {
-    // A window as tall as the page, so that the sidebar reaches the end too.
-    const window = on.viewportSize();
-    const height = await on.evaluate(() => document.documentElement.scrollHeight);
-    await on.setViewportSize({ width: window.width, height: Math.max(height, window.height) });
-    await on.waitForTimeout(400);
-    await save(on, name);
-    await on.setViewportSize(window);
+    await save(on, name, { clip: { x: Math.max(0, area.x - pad), y: Math.max(0, area.y - pad), width: area.width + 2 * pad, height: Math.min(area.height + 2 * pad, 1400) } });
   } else await save(on, name);
+  await on.setViewportSize(window);
   console.log(name);
 }
 

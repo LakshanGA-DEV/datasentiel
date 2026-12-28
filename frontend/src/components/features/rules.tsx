@@ -58,15 +58,17 @@ function RuleDialogForm({ rule: suggested, datasetId, onDone }: { rule: Rule; da
   const toast = useToast();
   const dataset = useDataset(datasetId);
   const contracts = useContracts();
-  const [rule, setRule] = useState(suggested);
+  const [draft, setRule] = useState(suggested);
   const [choice, setChoice] = useState<string | null>(null);
   const contract = choice ?? dataset.data?.contract_id ?? "";
   const rules = contracts.data?.items.find((c) => c.id === contract)?.latest.body.rules ?? [];
   // One range per column is enough, whatever its id.
-  const replaces = rules.find((r) => r.id === rule.id) ?? rules.find((r) => r.type === suggested.type && "column" in r && "column" in rule && r.column === rule.column);
+  const same = draft.id === suggested.id ? rules.find((r) => r.type === draft.type && "column" in r && "column" in draft && r.column === draft.column) : undefined;
+  const rule = same ? { ...draft, id: same.id } : draft;
+  const replaces = rules.find((r) => r.id === rule.id);
   const save = useAction(
     async () => {
-      if (contract) return api<Contract>(`/contracts/${contract}/rules`, { method: "POST", body: { rule: replaces ? { ...rule, id: replaces.id } : rule } });
+      if (contract) return api<Contract>(`/contracts/${contract}/rules`, { method: "POST", body: { rule } });
       const created = await api<Contract>("/contracts", { method: "POST", body: { name: `${dataset.data?.name ?? "New"} contract`, body: { rules: [rule] }, note: "Started from a finding" } });
       // The dataset had no contract, so this one becomes its own.
       await api(`/datasets/${datasetId}`, { method: "PATCH", body: { contract_id: created.id } });
