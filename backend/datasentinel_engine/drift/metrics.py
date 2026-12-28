@@ -75,8 +75,7 @@ def _cdf_difference(reference: FloatArray, current: FloatArray) -> tuple[FloatAr
 
 def ks_statistic(reference: FloatArray, current: FloatArray) -> float:
     """Largest vertical gap between the two empirical distribution functions."""
-    _, difference = _cdf_difference(reference, current)
-    return float(np.max(np.abs(difference)))
+    return distances(reference, current)[0]
 
 
 def ks_p_value(statistic: float, n: int, m: int) -> tuple[float, str]:
@@ -125,8 +124,14 @@ def wasserstein_distance(reference: FloatArray, current: FloatArray) -> float:
 
     Reads as the average distance values had to move, in the column's unit.
     """
+    return distances(reference, current)[1]
+
+
+def distances(reference: FloatArray, current: FloatArray) -> tuple[float, float]:
+    """KS statistic and Wasserstein distance from one pass: sorting is the slow part of both."""
     pooled, difference = _cdf_difference(reference, current)
-    return float(np.sum(np.abs(difference[:-1]) * np.diff(pooled)))
+    gaps = np.abs(difference)
+    return float(np.max(gaps)), float(np.sum(gaps[:-1] * np.diff(pooled)))
 
 
 def robust_spread(values: FloatArray) -> float:

@@ -70,6 +70,8 @@ def _numeric(values: np.ndarray) -> list[tuple[float, int, bool, str]]:
             if len(rest) < 20 or count > _MAX_SHARE * total:
                 break
             nearest = float(rest.min() if lowest else rest.max())
+            if abs(edge - nearest) <= 5 * step and not (lowest and edge < 0 <= nearest):
+                break  # Not apart from its neighbours: nothing below can apply. This is the usual case.
             low, high = np.quantile(rest, [0.05, 0.95])
             spread = float(high - low)
             gap = abs(edge - nearest)
@@ -122,12 +124,15 @@ def find_placeholders(column: ColumnData) -> list[Placeholder]:
     elif kind is LogicalType.DATETIME:
         times = column.datetimes.dropna()
         if len(times) >= 20:
-            days = times.dt.strftime("%Y-%m-%d")
-            for edge in {days.min(), days.max()}:
-                at_edge = days == edge
+            first, last = times.min(), times.max()
+            for moment in {first.normalize(), last.normalize()}:
+                edge = moment.isoformat()[:10]
+                if edge not in _FAKE_DATES:
+                    continue
+                at_edge = times.dt.normalize() == moment
                 count = int(at_edge.sum())
                 rest = times[~at_edge]
-                if edge not in _FAKE_DATES or count > _MAX_SHARE * total or not len(rest):
+                if count > _MAX_SHARE * total or not len(rest):
                     continue
                 here = times[at_edge].iloc[0]
                 away = min(abs((here - rest.min()).days), abs((here - rest.max()).days))
@@ -148,13 +153,19 @@ def placeholder_rows(column: ColumnData, placeholders: list[Placeholder]) -> np.
     return rows
 
 
-def as_missing(column: ColumnData) -> tuple[ColumnData, int]:
-    """The column with its certain placeholders read as what they are, and their number.
+def certain_placeholders(column: ColumnData) -> list[Placeholder]:
+    """Those that a comparison leaves out. Dates are not compared by value."""
+    if column.logical_type is LogicalType.DATETIME:
+        return []
+    return [p for p in find_placeholders(column) if p.certain]
+
+
+def as_missing(column: ColumnData, certain: list[Placeholder]) -> tuple[ColumnData, int]:
+    """The column with ``certain`` placeholders read as what they are, and their number.
 
     A comparison would otherwise report that a mean moved by 150 standard
     deviations when all that happened is that 3% of the values are 99999.
     """
-    certain = [p for p in find_placeholders(column) if p.certain]
     if not certain:
         return column, 0
     if column.logical_type.is_numeric:
@@ -163,6 +174,6 @@ def as_missing(column: ColumnData) -> tuple[ColumnData, int]:
         names = pa.array([v for v in column.value_counts.index if str(clip_text(v, 40)) in {p.value for p in certain}])
         rows = pc.is_in(column.text, value_set=names.cast(column.text.type)).to_numpy()
     else:
-        return column, 0  # Dates are not compared by value.
+        return column, 0
     arrow = pc.if_else(pa.array(rows), pa.scalar(None, column.arrow.type), column.arrow)
     return replace(column, arrow=arrow, missing=column.missing | rows, invalid=column.invalid & ~rows), int(rows.sum())

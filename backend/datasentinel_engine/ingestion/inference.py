@@ -136,12 +136,18 @@ def looks_formatted(array: pa.ChunkedArray) -> str | None:
     present = len(array) - array.null_count
     if present == 0:
         return None
-    trimmed = pc.utf8_trim_whitespace(array)
+    # Each different value is looked at once and counts as often as it occurs.
+    found = pc.value_counts(pc.drop_null(array))
+    trimmed, counts = pc.utf8_trim_whitespace(found.field("values")), found.field("counts")
+
+    def matching(pattern: str) -> int:
+        return _count(counts.filter(_matches(trimmed, pattern)))
+
     # Digits alone need no formatting: 02139 is text because of its zero.
-    if _count(_matches(trimmed, _NUMBER)) == present:
+    if matching(_NUMBER) == present:
         return None
     for pattern, label in _FORMATTED:
-        if _count(_matches(trimmed, pattern)) >= 0.95 * present:
+        if matching(pattern) >= 0.95 * present:
             return label
     return None
 

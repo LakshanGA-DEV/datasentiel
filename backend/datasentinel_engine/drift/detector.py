@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from ..ingestion.table import ColumnData, Table
-from ..placeholders import as_missing
+from ..placeholders import Placeholder, as_missing, certain_placeholders
 from ..relationships import compare_relationships
 from ..schema import SchemaChange, compare_schemas
 from ..types import LogicalType, Model, Severity, clip_text, finite
@@ -257,12 +257,12 @@ def _measure_numeric(work: _Work, reference: np.ndarray, current: np.ndarray, co
     result.psi = metrics.population_stability_index(counts_a, counts_b)
     result.psi_noise_floor = metrics.psi_noise_floor(len(counts_a), n, m)
     result.js_divergence = metrics.jensen_shannon_divergence(counts_a, counts_b)
-    result.wasserstein = finite(metrics.wasserstein_distance(reference, current))
+    statistic, distance = metrics.distances(reference, current)
+    result.wasserstein = finite(distance)
     # A constant reference has no spread of its own; use the pooled spread.
     spread = metrics.robust_spread(reference) or float(np.concatenate([reference, current]).std(ddof=1))
     result.wasserstein_normalized = finite((result.wasserstein or 0.0) / spread) if spread > 0 else 0.0
 
-    statistic = metrics.ks_statistic(reference, current)
     p_value, method = metrics.ks_p_value(statistic, n, m)
     work.primary = StatTest(
         name="Kolmogorov–Smirnov", statistic=statistic, p_value=p_value, method=method, limitation=_KS_NOTE
@@ -543,12 +543,19 @@ def _classify_missingness(columns: list[tuple[str, Missingness]], config: DriftC
 
 
 def _relationship_changes(
-    reference: Table, current: Table, names: list[str], target: str | None, config: DriftConfig
+    reference: Table,
+    current: Table,
+    names: list[str],
+    target: str | None,
+    config: DriftConfig,
+    fillers: dict[str, tuple[list[Placeholder], list[Placeholder]]],
 ) -> tuple[list[RelationshipChange], int]:
     # The label first, so that it is among the columns compared in a very wide table.
     names = sorted(names, key=lambda name: name != target)
     pairs = compare_relationships(
-        names, lambda name: as_missing(reference.load(name))[0], lambda name: as_missing(current.load(name))[0]
+        names,
+        lambda name: as_missing(reference.load(name), fillers[name][0])[0],
+        lambda name: as_missing(current.load(name), fillers[name][1])[0],
     )
     # Whether the label still depends on the features as before is a question of
     # its own, and the one a model cares about most. It gets its own correction,
@@ -584,10 +591,13 @@ def compare_tables(
     config = config or DriftConfig()
     works: list[_Work] = []
     skipped: list[NotCompared] = []
+    fillers: dict[str, tuple[list[Placeholder], list[Placeholder]]] = {}
     for name in reference.column_names:
         if not current.has(name):
             continue
-        (a, hidden_a), (b, hidden_b) = as_missing(reference.load(name)), as_missing(current.load(name))
+        a, b = reference.load(name), current.load(name)
+        fillers[name] = certain_placeholders(a), certain_placeholders(b)
+        (a, hidden_a), (b, hidden_b) = as_missing(a, fillers[name][0]), as_missing(b, fillers[name][1])
         hidden = (hidden_a, hidden_b)
         reason = _comparable(a, b, config)
         if reason:
@@ -609,7 +619,7 @@ def compare_tables(
     )
 
     relationships, compared = (
-        _relationship_changes(reference, current, [w.result.feature for w in works], target_column, config)
+        _relationship_changes(reference, current, [w.result.feature for w in works], target_column, config, fillers)
         if config.relationships
         else ([], 0)
     )
