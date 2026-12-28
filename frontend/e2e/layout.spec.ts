@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signUp } from "./helpers";
 
-const PAGES = ["/", "/datasets", "/datasets/new", "/profiling", "/contracts", "/contracts/new", "/drift", "/anomalies", "/reports", "/lineage", "/policies", "/integrations", "/developer", "/settings"];
+const PAGES = ["/", "/datasets", "/datasets/new", "/profiling", "/contracts", "/contracts/new", "/drift", "/anomalies", "/reports", "/lineage", "/policies", "/integrations", "/developer", "/settings", "/settings?tab=workspace", "/settings?tab=audit", "/developer?tab=keys", "/guide", "/datasets?show=archived"];
 
 test("every page renders with real data and fits the screen", async ({ page }) => {
   const problems: string[] = [];

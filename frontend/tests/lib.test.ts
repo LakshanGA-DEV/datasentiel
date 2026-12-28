@@ -94,10 +94,10 @@ describe("workflow state", () => {
   it("shows unused steps as skipped, not as done", () => {
     expect(stepStates(analysis({ contract: null, reference: null }))).toMatchObject({ validate: "skipped", drift: "skipped", gate: "completed" });
   });
-  it("does not call a failed run complete", () => {
-    const states = stepStates(analysis({ status: "failed", decision: null }));
-    expect(states.gate).toBe("failed");
-    expect(states.report).toBe("pending");
+  it("shows where a failed run stopped", () => {
+    expect(stepStates(analysis({ status: "failed", decision: null, stage: "drift" }))).toEqual({ upload: "completed", profile: "completed", validate: "completed", drift: "failed", gate: "pending", report: "pending" });
+    expect(stepStates(analysis({ status: "failed", decision: null, stage: "anomalies" })).gate).toBe("failed");
+    expect(stepStates(analysis({ status: "failed", decision: null }))).toMatchObject({ profile: "failed", gate: "pending", report: "pending" });
   });
   it("is pending before anything ran", () => expect(new Set(Object.values(stepStates(null)))).toEqual(new Set(["pending"])));
 });

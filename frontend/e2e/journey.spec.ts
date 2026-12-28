@@ -16,7 +16,7 @@ test("upload, profile, validate, compare, decide and report", async ({ page }) =
 
   await test.step("the profile appears by itself", async () => {
     await page.getByRole("tab", { name: "Profiling" }).click();
-    await page.getByRole("button", { name: "income" }).click();
+    await page.getByRole("button", { name: "income", exact: true }).click();
     await expect(page.getByRole("img", { name: "Distribution of income" })).toBeVisible();
     await expect(page.getByText("Standard deviation")).toBeVisible();
   });
@@ -63,10 +63,10 @@ test("upload, profile, validate, compare, decide and report", async ({ page }) =
     expect(text).toContain("customer_id");
   });
 
-  await test.step("the rest of the application agrees", async () => {
+  await test.step("the rest of the application agrees at once", async () => {
     await page.getByRole("link", { name: "Command Center", exact: true }).click();
     await expect(page.getByRole("link", { name: /^1 100% Blocked/ })).toBeVisible();
-    await page.getByRole("button", { name: /^Notifications, 1 unread/ }).click();
+    await page.getByRole("button", { name: /^Notifications, 1 unread/ }).click({ timeout: 5000 });
     await expect(page.getByText("customers v2 is blocked")).toBeVisible();
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "Lineage", exact: true }).click();
@@ -158,4 +158,66 @@ test("a rejected file explains itself", async ({ page }) => {
   await page.locator("input[type=file]").setInputFiles({ name: "x.csv", mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n1\n1\n1\n") });
   await page.getByRole("button", { name: "Upload and profile" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "do not have the 2 fields" })).toBeVisible();
+});
+
+test("find placeholders, take the repair script, write a rule and follow the history", async ({ page }) => {
+  await signUp(page);
+  await page.goto("/datasets/new");
+  await upload(page, "members.csv", customers(1200, 3, (row, i) => { if (i % 40 === 0) row.age = -999; }));
+  await page.getByRole("link", { name: "Open the dataset" }).click();
+  await page.getByRole("tab", { name: "Profiling" }).click();
+  await expect(page.getByText("Repaired by the script")).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download" }).click()]);
+  expect(download.suggestedFilename()).toBe("clean-members-v1.py");
+  expect(await readFile((await download.path())!, "utf8")).toContain("-999");
+
+  await page.getByRole("button", { name: "age", exact: true }).click();
+  await page.getByRole("button", { name: "Make this a rule" }).first().click();
+  await page.getByLabel("Maximum").fill("90");
+  await page.getByRole("button", { name: "Save rule" }).click();
+  await expect(page.getByText(/Saved in members contract v1/)).toBeVisible();
+
+  await page.getByRole("link", { name: "New version" }).click();
+  await upload(page, "members.csv", customers(1200, 5));
+  await page.getByRole("link", { name: "Open the dataset" }).click();
+  await page.getByRole("tab", { name: "History" }).click();
+  await expect(page.getByRole("img", { name: "Rows: v1 1,200, v2 1,200." })).toBeVisible();
+  await page.getByLabel("Column", { exact: true }).selectOption("age");
+  await expect(page.getByRole("img", { name: /v2/ }).nth(3)).toBeVisible();
+});
+
+test("archive, restore and erase a dataset", async ({ page }) => {
+  await signUp(page);
+  await page.goto("/datasets/new");
+  await upload(page, "old.csv", customers(200, 3));
+  await page.goto("/datasets");
+  await page.getByRole("button", { name: "Archive old" }).click();
+  await page.getByRole("button", { name: "Archive dataset" }).click();
+  await expect(page.getByRole("link", { name: "old", exact: true })).toHaveCount(0);
+  await page.goto("/datasets?show=archived");
+  await page.getByRole("button", { name: "Restore old" }).click();
+  await expect(page.getByText("old is back.")).toBeVisible();
+  await page.goto("/datasets");
+  await page.getByRole("button", { name: "Archive old" }).click();
+  await page.getByRole("button", { name: "Archive dataset" }).click();
+  await page.goto("/datasets?show=archived");
+  await page.getByRole("button", { name: "Erase old" }).click();
+  await expect(page.getByRole("button", { name: "Erase for good" })).toBeDisabled();
+  await page.getByLabel("Type old to confirm").fill("old");
+  await page.getByRole("button", { name: "Erase for good" }).click();
+  await expect(page.getByText("old is erased.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Erase old" })).toHaveCount(0);
+});
+
+test("the guide explains a term and the API reference works offline", async ({ page }) => {
+  await signUp(page);
+  await page.getByRole("link", { name: "Guide", exact: true }).first().click();
+  await page.getByLabel("Find a term").fill("leak");
+  await expect(page.getByText("Label leakage")).toBeVisible();
+  await expect(page.getByText("Isolation score")).toHaveCount(0);
+  const outside: string[] = [];
+  page.on("request", (r) => !r.url().startsWith("http://localhost") && !/^(data|blob):/.test(r.url()) && outside.push(r.url()));
+  await page.goto("/api/v1/docs");
+  await expect(page.locator(".opblock").first()).toBeVisible();
+  expect(outside).toEqual([]);
 });

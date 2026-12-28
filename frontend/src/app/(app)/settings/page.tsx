@@ -6,7 +6,7 @@ import { useState } from "react";
 import { DataTable, Field, GlassPanel, InlineError, Loaded, Modal, PageHeader, Pager, StatusIndicator, TabPanel, Tabs, useToast } from "@/components/ui";
 import { api, type AuditEvent, type Me, type Page, type User } from "@/lib/api";
 import { dateTime, integer, sentence } from "@/lib/format";
-import { useAction, useMe } from "@/lib/hooks";
+import { useAction, useMe, useUrlState } from "@/lib/hooks";
 
 const values = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
 
@@ -98,13 +98,14 @@ function Audit() {
 
 export default function SettingsPage() {
   const me = useMe();
-  const [tab, setTab] = useState("account");
+  const [params, setParams] = useUrlState();
+  const tab = params.get("tab") ?? "account";
   if (!me.data) return null;
   const owner = me.data.effective_role === "owner";
   return (
     <>
       <PageHeader title="Settings" />
-      <Tabs label="Settings" value={tab} onChange={setTab} tabs={[{ value: "account", label: "Account" }, { value: "workspace", label: "Workspace" }, ...(owner ? [{ value: "audit", label: "Audit log" }] : [])]}>
+      <Tabs label="Settings" value={tab} onChange={(value) => setParams({ tab: value })} tabs={[{ value: "account", label: "Account" }, { value: "workspace", label: "Workspace" }, ...(owner ? [{ value: "audit", label: "Audit log" }] : [])]}>
         <TabPanel value="account"><Account me={me.data} /></TabPanel>
         <TabPanel value="workspace"><Workspace me={me.data} /></TabPanel>
         {owner && <TabPanel value="audit"><Audit /></TabPanel>}

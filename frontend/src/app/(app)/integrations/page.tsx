@@ -35,7 +35,7 @@ export default function IntegrationsPage() {
               const used = active.filter((k) => k.last_used_at).sort((a, b) => b.last_used_at!.localeCompare(a.last_used_at!));
               return active.length ? (
                 <ul className="space-y-3 border-t border-holo/15 pt-4">{[...used, ...active.filter((k) => !k.last_used_at)].map((k) => <li key={k.id} className="flex items-center justify-between gap-3"><span className="min-w-0 truncate">{k.name}</span><span className="whitespace-nowrap text-[14px] text-soft">{k.last_used_at ? `Used ${ago(k.last_used_at)}` : "Never used"}</span></li>)}</ul>
-              ) : <p className="border-t border-holo/15 pt-4 text-soft">No client has a key yet. <Link href="/developer" className="text-gold underline">Create one</Link> to connect the SDK, the CLI or CI.</p>;
+              ) : <p className="border-t border-holo/15 pt-4 text-soft">No client has a key yet. <Link href="/developer?tab=keys" className="text-gold underline">Create one</Link> to connect the SDK, the CLI or CI.</p>;
             }}</Loaded>
           </GlassPanel>
           <GlassPanel title="Not available yet"><p className="text-soft">Warehouse connectors, object stores and alerts by e-mail or Slack are planned. They are not part of this version.</p></GlassPanel>

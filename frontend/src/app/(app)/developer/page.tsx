@@ -3,6 +3,7 @@
 import { ExternalLink } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useUrlState } from "@/lib/hooks";
 import { CodeBlock } from "@/components/ui/code";
 import { DataTable, GlassPanel, Loaded, PageHeader, SearchInput, TabPanel, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -33,12 +34,13 @@ function Reference() {
 }
 
 export default function DeveloperPage() {
-  const [tab, setTab] = useState("python");
+  const [params, setParams] = useUrlState();
+  const tab = params.get("tab") ?? "python";
   const origin = typeof window === "undefined" ? "http://localhost:3000" : window.location.origin;
   return (
     <>
       <PageHeader title="Developer toolkit" description="Run the same checks from Python, a terminal or CI. Every example uses commands that exist in this version." />
-      <Tabs label="Toolkit" value={tab} onChange={setTab} tabs={[{ value: "python", label: "Python SDK" }, { value: "cli", label: "CLI" }, { value: "actions", label: "GitHub Actions" }, { value: "api", label: "REST API" }, { value: "keys", label: "API keys" }]}>
+      <Tabs label="Toolkit" value={tab} onChange={(value) => setParams({ tab: value })} tabs={[{ value: "python", label: "Python SDK" }, { value: "cli", label: "CLI" }, { value: "actions", label: "GitHub Actions" }, { value: "api", label: "REST API" }, { value: "keys", label: "API keys" }]}>
         <TabPanel value="python"><div className="grid grid-cols-1 gap-5 xl:grid-cols-2">{python(origin).map((s) => <CodeBlock key={s.title} {...s} />)}</div></TabPanel>
         <TabPanel value="cli">
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">

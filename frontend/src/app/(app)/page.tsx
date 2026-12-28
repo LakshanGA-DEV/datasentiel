@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, AlertTriangle, ArrowRight, Ban, Boxes, Layers, Plus, ShieldCheck, Sparkles, UploadCloud } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, Ban, Boxes, CheckCircle2, Layers, Plus, ShieldCheck, Sparkles, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -33,6 +33,39 @@ function FirstSteps() {
         Upload a CSV or Parquet file, or load the synthetic samples to see a healthy, a drifted and a broken version of the same data. The samples are analysed like any other upload.
       </EmptyState>
       {samples.error && <InlineError message={samples.error.message} />}
+    </GlassPanel>
+  );
+}
+
+const DISMISSED = "ds:first-steps";
+
+/** What is left to do before the gate can judge fully. Disappears when done or dismissed. */
+function NextSteps({ data }: { data: Overview }) {
+  const canEdit = useCanEdit();
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(DISMISSED) === "yes"; } catch { return false; } });
+  const s = data.setup;
+  const steps: { done: boolean; title: string; text: string; href: string; action: string }[] = [
+    { done: s.dataset, title: "Upload a dataset", text: "Its profile appears by itself.", href: "/datasets/new", action: "Upload" },
+    { done: s.contract, title: "Give it a contract", text: "Draft the rules from data you trust, then review them.", href: "/contracts", action: "Contracts" },
+    { done: s.baseline, title: "Set a baseline version", text: "New versions are compared with it to find drift.", href: "/datasets", action: "Datasets" },
+    { done: s.analysis, title: "Run a full analysis", text: "The quality gate answers pass, warning or block.", href: "/reports", action: "Reports" },
+    { done: s.api_key, title: "Connect your pipeline", text: "An API key lets CI stop bad data on its own.", href: "/developer?tab=keys", action: "Create a key" },
+  ];
+  const left = steps.filter((x) => !x.done).length;
+  if (!canEdit || hidden || !left) return null;
+  const next = steps.find((x) => !x.done);
+  return (
+    <GlassPanel title={`First steps: ${steps.length - left} of ${steps.length} done`} actions={
+      <button className="btn btn-ghost btn-sm" onClick={() => { setHidden(true); try { localStorage.setItem(DISMISSED, "yes"); } catch { /* It comes back next time. */ } }}>Hide</button>}>
+      <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {steps.map((x, i) => (
+          <li key={x.title} className={`flex flex-col rounded-2xl border px-4 py-3.5 ${x === next ? "border-gold/60 bg-midnight/60" : "border-holo/20 bg-midnight/35"}`}>
+            <span className="flex items-center gap-2 font-medium">{x.done ? <CheckCircle2 aria-label="Done" size={18} className="shrink-0 text-good" /> : <span className="tabular grid size-[18px] shrink-0 place-items-center rounded-full border border-holo/50 text-[12px] text-soft">{i + 1}</span>}{x.title}</span>
+            <span className="mt-1.5 flex-1 text-[14px] text-soft">{x.text}</span>
+            {!x.done && <Link href={x.href} className="mt-2.5 text-[14.5px] text-gold underline decoration-gold/40 hover:decoration-gold">{x.action}</Link>}
+          </li>
+        ))}
+      </ol>
     </GlassPanel>
   );
 }
@@ -76,6 +109,7 @@ function Drift({ data }: { data: Overview }) {
             <Facts columns="grid-cols-2 md:grid-cols-1" items={[
               ["Drift status", <StatusIndicator key="s" status={d.classification} />],
               ["Drifted features", `${d.drifted} of ${d.compared}`],
+              ["Broken relations", integer(d.relations_changed)],
               ["Highest PSI", fixed(d.max_psi)],
               ["Highest KS statistic", fixed(d.max_ks)],
             ]} />
@@ -128,6 +162,7 @@ export default function CommandCenter() {
           </div>
           {total === 0 ? <FirstSteps /> : (
             <>
+              <NextSteps data={data} />
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-2"><Health data={data} /><Drift data={data} /></div>
               <section aria-label="Latest run">
                 <Workflow analysis={latestRun} />

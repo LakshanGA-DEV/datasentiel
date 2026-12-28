@@ -133,8 +133,12 @@ export function stepStates(a: AnalysisSummary | null | undefined): Record<string
       if (key === "upload") return [key, "completed"];
       if (skipped(key)) return [key, "skipped"];
       if (a.status === "completed") return [key, "completed"];
-      if (a.status === "failed" || a.status === "cancelled") return [key, key === "gate" ? "failed" : "pending"];
       const mine = ORDER.indexOf(key);
+      if (a.status === "failed" || a.status === "cancelled") {
+        // It stopped at the stage it reached. Without a stage it never started.
+        const stopped = a.stage === "anomalies" ? ORDER.indexOf("gate") : Math.max(at, 1);
+        return [key, mine < stopped ? "completed" : mine === stopped ? "failed" : "pending"];
+      }
       // Anomaly detection has no step of its own; the gate is what follows it.
       if (a.stage === "anomalies" && key === "gate") return [key, "running"];
       return [key, mine < at ? "completed" : mine === at ? "running" : "pending"];

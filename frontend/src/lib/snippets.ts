@@ -49,7 +49,27 @@ analysis = client.compare(
     config={"drift": {"psi_significant": 0.2}},
 )
 print(analysis.drifted_features)
+for pair in analysis.changed_relationships:
+    print(pair["a"], pair["b"], pair["reference"], pair["current"])
 print(client.analyses.report(analysis.id, "markdown"))`,
+  },
+  {
+    title: "Follow a dataset over time",
+    code: `history = client.datasets.history("customers", column="income")
+for point in history["series"]:
+    print(point["number"], point["missing_fraction"], point["median"])`,
+  },
+  {
+    title: "Repair the data and tighten the contract",
+    code: `plan = client.datasets.cleaning_plan("customers")
+for step in plan.steps:
+    print(step["title"], step["affected"])
+open("clean.py", "w").write(plan.script)  # read it, then run it
+
+client.contracts.add_rule("production_contract", {
+    "id": "range.age", "type": "value_range",
+    "column": "age", "min": 18, "max": 100,
+})`,
   },
 ];
 
@@ -73,6 +93,12 @@ datasentinel datasets`,
   --reference 1 \\
   --report report.md \\
   --fail-on-warning`,
+  },
+  {
+    title: "Follow a dataset and repair it",
+    code: `datasentinel history customers
+datasentinel history customers --column income
+datasentinel clean customers --output clean.py`,
   },
   {
     title: "Keep contracts in your repository",

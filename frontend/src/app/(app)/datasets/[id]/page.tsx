@@ -8,14 +8,16 @@ import { useState } from "react";
 import { DimensionBars, QualityGauge } from "@/components/charts";
 import { AnalysesTable, AnalysisDialog, Findings, RuleResults } from "@/components/features/analysis";
 import { DriftWorkspace } from "@/components/features/drift";
+import { HistoryWorkspace } from "@/components/features/history";
 import { LineageGraph } from "@/components/features/lineage";
+import { RemovalActions } from "@/components/features/removal";
 import { DatasetFacts, ProfileWorkspace } from "@/components/features/profile";
 import { DataTable, EmptyState, ErrorState, Facts, Field, GlassPanel, InlineError, Loaded, LoadingState, PageHeader, SeverityBadge, StatusIndicator, TabPanel, Tabs, useToast } from "@/components/ui";
 import { api, type AnalysisKind, type Contract, type Dataset, type Lineage, type Preview, type VersionSummary } from "@/lib/api";
 import { bytes, dateTime, integer, plural, sentence, shortHash } from "@/lib/format";
 import { useAction, useAnalyses, useAnalysis, useCanEdit, useContracts, useDataset, usePolicies, useProfile, useUrlState, useVersion, useVersions } from "@/lib/hooks";
 
-const TABS = ["overview", "schema", "profiling", "quality", "drift", "versions", "lineage"].map((value) => ({ value, label: sentence(value) }));
+const TABS = ["overview", "schema", "profiling", "quality", "drift", "history", "versions", "lineage"].map((value) => ({ value, label: sentence(value) }));
 
 function ReleaseSettings({ dataset, versions }: { dataset: Dataset; versions: VersionSummary[] }) {
   const toast = useToast();
@@ -93,7 +95,7 @@ export default function DatasetPage() {
   return (
     <>
       <PageHeader back={{ href: "/datasets", label: "All datasets" }} title={<span className="flex flex-wrap items-center gap-x-4 gap-y-1">{d.name} <StatusIndicator status={d.status} className="font-sans" /></span>}
-        description={d.description || `Project ${d.project}`}
+        description={d.archived_at ? "This dataset is archived. Restore it to add versions or run analyses." : d.description || `Project ${d.project}`}
         actions={
           <>
             <select aria-label="Version shown" className="field !w-auto" value={versionId ?? ""} onChange={(e) => setParams({ version: e.target.value })}>{list.map((v) => <option key={v.id} value={v.id}>v{v.number}{v.id === d.latest_version?.id ? " (latest)" : ""}</option>)}</select>
@@ -124,6 +126,11 @@ export default function DatasetPage() {
             <div className="min-w-0 space-y-5">
               <ReleaseSettings dataset={d} versions={list} />
               <GlassPanel title="Profile"><Loaded query={profile}>{(p) => <div className="space-y-4"><DatasetFacts profile={p} /><button className="btn btn-ghost btn-sm" onClick={() => setParams({ tab: "profiling" })}>Explore columns</button></div>}</Loaded></GlassPanel>
+              {canEdit && (
+                <GlassPanel title="Remove this dataset" hint="Archiving hides it and can be undone. Erasing deletes the files and every analysis for good, and only an owner can do it.">
+                  <div className="flex flex-wrap gap-2.5"><RemovalActions dataset={d} onErased={() => router.push("/datasets")} /></div>
+                </GlassPanel>
+              )}
             </div>
           </div>
         </TabPanel>
@@ -138,7 +145,7 @@ export default function DatasetPage() {
             ]} />}</Loaded>
           </GlassPanel>
         </TabPanel>
-        <TabPanel value="profiling"><Loaded query={profile} rows={8}>{(p) => <ProfileWorkspace profile={p} selected={params.get("column")} onSelect={(column) => setParams({ column })} />}</Loaded></TabPanel>
+        <TabPanel value="profiling"><Loaded query={profile} rows={8}>{(p) => <ProfileWorkspace profile={p} selected={params.get("column")} onSelect={(column) => setParams({ column })} datasetId={d.id} versionId={versionId} name={`${d.name} v${version.data?.number ?? ""}`} />}</Loaded></TabPanel>
         <TabPanel value="quality">
           {quality.analysis?.result ? (
             <div className="space-y-5">
@@ -151,6 +158,7 @@ export default function DatasetPage() {
         <TabPanel value="drift">
           {drift.analysis?.result?.drift ? <DriftWorkspace drift={drift.analysis.result.drift} analysis={drift.analysis} explanations={drift.analysis.result.explanations} /> : drift.isLoading || analyses.isLoading ? <LoadingState /> : <GlassPanel><EmptyState icon={GitCompareArrows} title="This version has not been compared" action={run("drift")}>Pick a reference version to see how the distributions moved.</EmptyState></GlassPanel>}
         </TabPanel>
+        <TabPanel value="history">{tab === "history" && <HistoryWorkspace datasetId={d.id} />}</TabPanel>
         <TabPanel value="versions">
           <div className="space-y-5">
             <GlassPanel title="Versions">

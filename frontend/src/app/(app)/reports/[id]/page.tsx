@@ -46,6 +46,12 @@ export default function ReportPage() {
       <Tabs label="Report sections" value={params.get("tab") ?? "summary"} onChange={(t) => setParams({ tab: t === "summary" ? null : t })} tabs={tabs}>
         <TabPanel value="summary">
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            {!!r.summary?.length && (
+              <GlassPanel title="In plain words" className="xl:col-span-2">
+                <p className="text-[17px] font-medium">{r.summary[0]}</p>
+                <ul className="mt-3 list-disc space-y-1.5 pl-5 text-soft marker:text-gold">{r.summary.slice(1).map((line) => <li key={line}>{line}</li>)}</ul>
+              </GlassPanel>
+            )}
             <GlassPanel title={`Blocking violations (${decision.blocking.length})`} className={decision.blocking.length ? undefined : "self-start"}><Findings items={decision.blocking} empty="Nothing blocks this dataset." /></GlassPanel>
             <GlassPanel title={`Warnings (${decision.warnings.length})`} className={decision.warnings.length ? undefined : "self-start"}><Findings items={decision.warnings} empty="No warnings." /></GlassPanel>
             <GlassPanel title="Score breakdown" hint="The overall score is the sum of the points. Weights of dimensions without evidence are spread over the others." className="xl:col-span-2"><DimensionBars detailed scores={scores} /></GlassPanel>
@@ -56,7 +62,7 @@ export default function ReportPage() {
         </TabPanel>
         {validation && <TabPanel value="contract"><GlassPanel title={`${a.contract?.name} v${a.contract?.number}`}><RuleResults results={validation.results} /></GlassPanel></TabPanel>}
         {drift && <TabPanel value="drift"><DriftWorkspace drift={drift} analysis={a} explanations={r.explanations} /></TabPanel>}
-        {anomalies && <TabPanel value="anomalies"><AnomalyWorkspace anomalies={anomalies} /></TabPanel>}
+        {anomalies && <TabPanel value="anomalies"><AnomalyWorkspace anomalies={anomalies} datasetId={a.dataset.dataset_id} /></TabPanel>}
         <TabPanel value="provenance">
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <GlassPanel title="What this decision rests on">

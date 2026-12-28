@@ -1,13 +1,21 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Anomalies } from "@/lib/api";
+import type { Anomalies, Rule } from "@/lib/api";
+import { newRule } from "@/lib/rules";
 import { fixed, integer, number, percent, plural, sentence } from "@/lib/format";
+import { RuleButton } from "./rules";
 import { DataTable, EmptyState, Facts, FilterBar, GlassPanel, SeverityBadge } from "../ui";
 
-export const METHOD: Record<string, string> = { robust_z: "Robust z-score", iqr: "IQR fences", z_score: "Z-score", isolation_forest: "Isolation Forest" };
+export const METHOD: Record<string, string> = { robust_z: "Robust z-score", iqr: "IQR fences", z_score: "Z-score", isolation_forest: "Isolation Forest", placeholder: "Placeholder value" };
 
-export function AnomalyWorkspace({ anomalies: a }: { anomalies: Anomalies }) {
+/** A range rule from the limits outside which values count as unusual. */
+function rangeRule(feature: string, bounds: Anomalies["by_feature"][number]): Rule {
+  const tidy = (v: number | null) => (v === null ? null : Number(v.toPrecision(4)));
+  return { ...newRule("value_range", [], feature), severity: "medium", min: tidy(bounds.lower_bound), max: tidy(bounds.upper_bound), tolerance: 0.001 } as Rule;
+}
+
+export function AnomalyWorkspace({ anomalies: a, datasetId }: { anomalies: Anomalies; datasetId?: string }) {
   const [method, setMethod] = useState("");
   const [feature, setFeature] = useState("");
   const [severity, setSeverity] = useState("");
@@ -15,10 +23,11 @@ export function AnomalyWorkspace({ anomalies: a }: { anomalies: Anomalies }) {
   const features = useMemo(() => [...new Set(a.by_feature.filter((f) => f.count).map((f) => f.feature))], [a]);
   const records = a.records.filter((r) => (!method || r.methods.includes(method as never)) && (!feature || r.features.includes(feature)) && (!severity || r.severity === severity));
   const record = records.find((r) => r.row === row) ?? records[0];
+  const limits = a.by_feature.find((f) => f.feature === record?.features[0] && f.lower_bound !== null && f.method !== "placeholder");
   return (
     <div className="space-y-5">
       <GlassPanel>
-        <Facts columns="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6" items={[
+        <Facts columns="grid-cols-2 sm:grid-cols-4 xl:grid-cols-7" items={[
           ["Unusual rows", integer(a.anomalous_rows)],
           ["Share of rows", percent(a.anomalous_fraction, 2)],
           ...a.by_method.map((m) => [METHOD[m.method] ?? m.method, integer(m.rows)] as [string, string]),
@@ -56,25 +65,26 @@ export function AnomalyWorkspace({ anomalies: a }: { anomalies: Anomalies }) {
           {record && (
             <GlassPanel title={`Row ${integer(record.row)}`}>
               <div className="space-y-4">
-                <p className="text-soft">Flagged by {plural(record.methods.length, "method")}. More methods in agreement mean a higher severity.{record.breaks_contract === true && " This row also breaks a contract rule."}{record.breaks_contract === false && " No contract rule covers this."}</p>
+                <p className="text-soft">Flagged by {plural(record.methods.length, "method")}. {record.methods.includes("placeholder") ? "A placeholder stands for a missing value and is recognised by its pattern." : "More methods in agreement mean a higher severity."}{record.breaks_contract === true && " This row also breaks a contract rule."}{record.breaks_contract === false && " No contract rule covers this."}</p>
                 {record.details.length > 0 && (
                   <DataTable caption="Values that stand out" rows={record.details} rowKey={(d) => `${d.feature}${d.method}`} columns={[
                     { key: "f", header: "Feature", cell: (d) => <span className="font-medium">{d.feature}</span> },
                     { key: "v", header: "Value", align: "right", cell: (d) => number(d.value) },
                     { key: "m", header: "Method", cell: (d) => <span className="text-soft">{METHOD[d.method]}</span> },
-                    { key: "s", header: "Score", align: "right", cell: (d) => <span>{number(d.score)} <span className="text-muted">/ {number(d.threshold)}</span></span> },
+                    { key: "s", header: "Score", align: "right", cell: (d) => (d.score === null ? <span className="text-muted">Pattern</span> : <span>{number(d.score)} <span className="text-muted">/ {number(d.threshold)}</span></span>) },
                   ]} />
                 )}
                 <div><h4 className="mb-1 font-semibold text-gold">Investigate next</h4><ul className="space-y-1 text-soft"><li>Look up row {integer(record.row)} in the source system.</li><li>Check units, sentinel values such as 99999, and manual entry.</li><li>If it is an error, add a range rule to the contract. If it is valid, leave it.</li></ul></div>
+                {limits && <RuleButton datasetId={datasetId} rule={rangeRule(limits.feature, limits)}>Limit {limits.feature} with a rule</RuleButton>}
               </div>
             </GlassPanel>
           )}
           <GlassPanel title="By feature">
-            <DataTable caption="Anomalies by feature" maxHeight={320} rows={a.by_feature} rowKey={(f) => `${f.feature}${f.method}`} empty={<p className="text-soft">No method could be applied to a single feature.</p>} columns={[
+            <DataTable caption="Anomalies by feature" maxHeight={320} rows={a.by_feature.filter((f) => f.method !== "placeholder" || f.count)} rowKey={(f) => `${f.feature}${f.method}`} empty={<p className="text-soft">No method could be applied to a single feature.</p>} columns={[
               { key: "f", header: "Feature", sort: (f) => f.feature, cell: (f) => <span className="font-medium">{f.feature}</span> },
               { key: "m", header: "Method", cell: (f) => <span className="text-soft">{METHOD[f.method]}</span> },
               { key: "c", header: "Rows", align: "right", sort: (f) => f.count, cell: (f) => integer(f.count) },
-              { key: "b", header: "Ordinary range", align: "right", cell: (f) => <span className="whitespace-nowrap">{number(f.lower_bound)} to {number(f.upper_bound)}</span> },
+              { key: "b", header: "Ordinary range", align: "right", cell: (f) => (f.lower_bound === null ? <span className="text-muted">By pattern</span> : <span className="whitespace-nowrap">{number(f.lower_bound)} to {number(f.upper_bound)}{f.scale && f.scale !== "linear" && <span className="block text-[12.5px] text-muted">judged on a {f.scale} scale</span>}</span>) },
             ]} />
           </GlassPanel>
           {a.skipped.length > 0 && <GlassPanel title="Checks that were not used"><ul className="space-y-2 text-[14.5px] text-soft">{a.skipped.map((s, i) => <li key={i}><span className="font-medium text-ink">{s.feature ?? "All features"}</span>, {METHOD[s.method]}. {s.reason}</li>)}</ul></GlassPanel>}

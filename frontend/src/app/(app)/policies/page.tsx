@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Copy, Save, Star } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, Save, Star } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ConfirmButton, cx, Field, GlassPanel, InlineError, Loaded, PageHeader, SeverityBadge, useToast } from "@/components/ui";
@@ -16,13 +16,16 @@ const CONDITIONS: { key: keyof GatePolicy; label: string; help: string }[] = [
   { key: "potential_drift", label: "Potential drift", help: "Above the potential threshold only." },
   { key: "label_shift", label: "Label shift", help: "The distribution of the label changed." },
   { key: "missingness_drift", label: "Missingness change", help: "A column is missing more or less often than before." },
+  { key: "relationship_drift", label: "Broken relations", help: "Two columns no longer go together as in the reference." },
+  { key: "suspicious_values", label: "Placeholders and infinite values", help: "Fillers such as -999 or “?” stored as data." },
+  { key: "possible_leakage", label: "Possible label leakage", help: "One column predicts the label almost perfectly." },
   { key: "schema_change", label: "Schema change", help: "Columns were added, removed or changed type." },
   { key: "insufficient_evidence", label: "Too little data to judge", help: "Not the same as “no drift”." },
   { key: "no_contract", label: "No contract applied", help: "Validity is then largely unverified." },
   { key: "no_reference", label: "No reference compared", help: "Drift is then unknown." },
   { key: "ingestion_issues", label: "Problems reading the file", help: "Malformed rows, unreadable values, duplicate names." },
-  { key: "duplicate_rows", label: "Too many duplicate rows", help: "Above the share set below." },
-  { key: "anomalies", label: "Too many unusual rows", help: "Above the share set below." },
+  { key: "duplicate_rows", label: "Too many duplicate rows", help: "More than the share set above." },
+  { key: "anomalies", label: "Too many unusual rows", help: "More than the share set above." },
 ];
 const TONE: Record<Action, string> = { ignore: "bg-plum text-ink", warn: "bg-[#6b430c] text-[#ffe2a6]", block: "bg-[#74142f] text-[#ffd3d7]" };
 
@@ -112,7 +115,9 @@ export default function PoliciesPage() {
   const makeDefault = useAction((p: Policy) => api(`/policies/${p.id}/default`, { method: "POST" }), (_, p) => toast(`${p.name} is now the default.`));
   const rename = useAction(({ p, name }: { p: Policy; name: string }) => api(`/policies/${p.id}`, { method: "PATCH", body: { name } }), () => toast("Policy renamed."));
   const archive = useAction((p: Policy) => api(`/policies/${p.id}`, { method: "DELETE" }), () => setParams({ policy: null }));
-  const error = copy.error ?? makeDefault.error ?? rename.error;
+  const archived = usePolicies(true);
+  const restore = useAction((p: Policy) => api(`/policies/${p.id}/restore`, { method: "POST" }), (_, p) => { toast(`${p.name} is back.`); setParams({ policy: p.id }); });
+  const error = copy.error ?? makeDefault.error ?? rename.error ?? restore.error;
   return (
     <>
       <PageHeader title="Quality policies" description="A policy turns evidence into a decision: what blocks a release, what only warns, and what is ignored." />
@@ -130,6 +135,11 @@ export default function PoliciesPage() {
             {error && <InlineError message={error.message} />}
           </GlassPanel>
           <PolicyEditor key={policy.latest.id} policy={policy} />
+          {!!archived.data?.items.length && (
+            <GlassPanel title="Archived policies">
+              <ul className="divide-y divide-holo/12">{archived.data.items.map((p) => <li key={p.id} className="flex flex-wrap items-center gap-4 py-2.5"><span className="font-medium">{p.name}</span><span className="flex-1 text-soft">{p.description}</span>{canEdit && <button type="button" className="btn btn-ghost btn-sm" onClick={() => restore.mutate(p)}><ArchiveRestore size={14} /> Restore</button>}</li>)}</ul>
+            </GlassPanel>
+          )}
         </div>
       )}</Loaded>
     </>

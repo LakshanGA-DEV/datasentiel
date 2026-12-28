@@ -3,7 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DimensionBars, DriftChart, QualityGauge, QualityTrend } from "@/components/charts";
 import { AnalysesTable, RuleResults, RunningPanel } from "@/components/features/analysis";
+import { CleaningPanel } from "@/components/features/cleaning";
 import { FeatureDetail } from "@/components/features/drift";
+import { ChangedRelations } from "@/components/features/relations";
+import { RemovalActions } from "@/components/features/removal";
+import { RuleButton } from "@/components/features/rules";
 import { Shell } from "@/components/shell/shell";
 import { ConfirmButton, DataTable, Loaded, StatusIndicator } from "@/components/ui";
 import CommandCenter from "@/app/(app)/page";
@@ -21,7 +25,7 @@ beforeEach(() => { router.push.mockReset(); router.replace.mockReset(); });
 
 const me = { user: { id: "u", email: "l@example.com", name: "Lakshan", role: "owner", active: true, created_at: "2026-01-01" }, workspace: { id: "w", name: "Lab", created_at: "2026-01-01" }, effective_role: "owner" };
 const page = (items: unknown[]) => ({ items, total: items.length, limit: 50, offset: 0 });
-const empty = { days: 30, datasets: { total: 0, new_in_range: 0 }, versions: { total: 0, new_in_range: 0 }, analyses: { total: 0, new_in_range: 0 }, healthy: 0, attention: 0, blocked: 0, not_evaluated: 0, score_buckets: [], latest_quality: null, latest_drift: null, drift_alerts: [], recent: [], trend: [], activity: [], queue: { queued: 0, running: 0, failed_in_range: 0, last_heartbeat: null } };
+const empty = { days: 30, datasets: { total: 0, new_in_range: 0 }, versions: { total: 0, new_in_range: 0 }, analyses: { total: 0, new_in_range: 0 }, healthy: 0, attention: 0, blocked: 0, not_evaluated: 0, score_buckets: [], latest_quality: null, latest_drift: null, drift_alerts: [], recent: [], trend: [], activity: [], queue: { queued: 0, running: 0, failed_in_range: 0, last_heartbeat: null }, setup: { dataset: true, contract: true, baseline: false, analysis: false, api_key: false } };
 
 describe("states", () => {
   it("names a state in words, not only by colour", () => {
@@ -126,7 +130,7 @@ describe("shell", () => {
     show(<Shell><p>Content</p></Shell>);
     expect(await screen.findByText("Content")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("link")).toHaveLength(12);
+    expect(within(nav).getAllByRole("link")).toHaveLength(13);
     expect(within(nav).getByRole("link", { name: "Datasets" })).toHaveAttribute("aria-current", "page");
     expect(await screen.findByRole("button", { name: "Notifications, 3 unread" })).toBeInTheDocument();
   });
@@ -204,5 +208,62 @@ describe("pages", () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/contracts/c9"));
     const sent = JSON.parse(calls.find((c) => c.init?.method === "POST")!.init!.body as string);
     expect(sent.body.rules[0]).toMatchObject({ type: "null_limit", column: "age", max_fraction: 0.05, severity: "high" });
+  });
+});
+
+describe("from a finding to an action", () => {
+  const dataset = { id: "d1", name: "customers", contract_id: "c1", archived_at: "2026-01-01T00:00:00Z" };
+  const range = (id: string, max: number) => ({ id, type: "value_range" as const, severity: "medium" as const, column: "age", min: 0, max, tolerance: 0, recommendation: null });
+  const contract = { id: "c1", name: "Customer contract", latest: { number: 4, body: { rules: [range("range.age", 160)] } } };
+
+  it("replaces the rule a contract already has instead of adding a second", async () => {
+    const calls = serve({ "/me": me, "/datasets/d1": dataset, "/contracts": page([contract]), "/contracts/c1/rules": { ...contract, latest: { ...contract.latest, number: 5 } } });
+    show(<RuleButton rule={range("value_range.age", 90)} datasetId="d1" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Make this a rule" }));
+    expect(await screen.findByText(/Replaces:/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    expect(await screen.findByText(/Saved in Customer contract v5/)).toBeInTheDocument();
+    const sent = calls.find((c) => c.init?.method === "POST")!;
+    expect(JSON.parse(String(sent.init!.body)).rule).toMatchObject({ id: "range.age", max: 90 });
+  });
+  it("offers viewers nothing they cannot do", async () => {
+    serve({ "/me": { ...me, effective_role: "viewer" }, "/datasets/d1": dataset, "/contracts": page([contract]) });
+    show(<><RuleButton rule={range("r", 90)} datasetId="d1" /><RemovalActions dataset={dataset as never} /><p>End</p></>);
+    await screen.findByText("End");
+    await waitFor(() => expect(screen.queryAllByRole("button")).toHaveLength(0));
+  });
+  it("erases only after the name was typed", async () => {
+    const report = { name: "customers", versions: 2, size_bytes: 2048, analyses: 3, analyses_of_other_datasets: 1 };
+    const calls = serve({ "/me": me, "/datasets/d1/erasure": report });
+    show(<RemovalActions dataset={dataset as never} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Erase for good" }));
+    expect(await screen.findByText(/1 more of other datasets/)).toBeInTheDocument();
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Erase for good" });
+    expect(confirm).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Type customers to confirm"), "customers");
+    await userEvent.click(confirm);
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "POST" && String(c.init.body).includes("customers"))).toBe(true));
+  });
+  it("separates repairs from decisions", async () => {
+    serve({ "/dataset-versions/v1/cleaning": { steps: [{ title: "Read placeholders as missing", column: "age", affected: 296, active: true }, { title: "Repeated rows", column: null, affected: 4, active: false }], script: "import pandas as pd" } });
+    show(<CleaningPanel versionId="v1" name="customers" />);
+    expect(await screen.findByText("Repaired by the script")).toBeInTheDocument();
+    expect(screen.getByText("Left for you to decide")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Download/ })).toBeEnabled();
+  });
+  it("says which relation broke, and admits when none could be tested", () => {
+    const change = { a: "age", b: "plan", a_level: null, b_level: "premium", reference: 0.62, current: -0.01, difference: -0.63, p_value: 0, q_value: 0, classification: "significant_drift" as const, severity: "high" as const };
+    const view = show(<ChangedRelations changes={[change]} compared={55} />);
+    expect(screen.getByRole("cell", { name: "age and plan = premium" })).toBeInTheDocument();
+    expect(screen.getByText("Broken")).toBeInTheDocument();
+    expect(screen.getByText("−0.01")).toBeInTheDocument();
+    view.unmount();
+    show(<ChangedRelations changes={[]} compared={0} />);
+    expect(screen.getByText(/at least two suitable columns and 200 rows/)).toBeInTheDocument();
+  });
+  it("shows a new workspace what to do next", async () => {
+    serve({ "/me": me, "/overview": { ...empty, datasets: { total: 1, new_in_range: 1 }, recent: [] } });
+    show(<CommandCenter />);
+    expect(await screen.findByText(/First steps: 2 of 5 done/)).toBeInTheDocument();
   });
 });

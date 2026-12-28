@@ -15,7 +15,11 @@ const SETTINGS: Setting<keyof DriftConfig>[] = [
   { key: "psi_significant", label: "PSI, significant", value: 0.25, min: 0.01, max: 5, step: 0.01, help: "Must not be below the potential value." },
   { key: "wasserstein_potential", label: "Shift in σ, potential", value: 0.1, min: 0.01, max: 10, step: 0.01, help: "Average move, in reference standard deviations." },
   { key: "wasserstein_significant", label: "Shift in σ, significant", value: 0.25, min: 0.01, max: 10, step: 0.01, help: "Must not be below the potential value." },
-  { key: "alpha", label: "False discovery rate", value: 0.05, min: 0.001, max: 0.49, step: 0.001, help: "Benjamini–Hochberg, over all features." },
+  { key: "moved_potential", label: "Rows moved, potential", value: 0.05, min: 0.01, max: 0.99, step: 0.01, help: "Categories: share of rows that changed category." },
+  { key: "moved_significant", label: "Rows moved, significant", value: 0.15, min: 0.01, max: 0.99, step: 0.01, help: "Must not be below the potential value." },
+  { key: "relationship_potential", label: "Relation, potential", value: 0.1, min: 0.01, max: 2, step: 0.01, help: "Change of a correlation between two columns." },
+  { key: "relationship_significant", label: "Relation, significant", value: 0.25, min: 0.01, max: 2, step: 0.01, help: "Must not be below the potential value." },
+  { key: "alpha", label: "False discovery rate", value: 0.01, min: 0.001, max: 0.49, step: 0.001, help: "Benjamini–Hochberg, over all features and all pairs." },
   { key: "min_samples", label: "Minimum values", value: 50, min: 10, max: 100000, step: 1, help: "Below this the evidence is insufficient." },
 ];
 
@@ -34,7 +38,7 @@ function Compare({ onStarted }: { onStarted: (id: string) => void }) {
     <GlassPanel>
       <form onSubmit={(e) => {
         e.preventDefault();
-        start.mutate({ kind: "drift", dataset_version_id: current[1], reference_version_id: reference[1], config: { target_column: target || null, run_anomalies: false, drift: config as DriftConfig } as never });
+        start.mutate({ kind: "drift", dataset_version_id: current[1], reference_version_id: reference[1], config: { target_column: target || null, run_anomalies: false, drift: config as unknown as DriftConfig } as never });
       }}>
         <div className="flex flex-wrap items-end gap-4">
           <VersionPicker label="Reference" datasetId={reference[0]} versionId={reference[1]} onChange={(d, v) => setReference([d, v])} />
@@ -47,7 +51,7 @@ function Compare({ onStarted }: { onStarted: (id: string) => void }) {
         </div>
         {same && <p className="mt-3 text-warn">Reference and current are the same version. Choose two different ones.</p>}
         {advanced && (
-          <div className="mt-5 grid grid-cols-1 gap-4 border-t border-holo/15 pt-4 sm:grid-cols-2 xl:grid-cols-6">
+          <div className="mt-5 grid grid-cols-1 gap-4 border-t border-holo/15 pt-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             <SettingsFields settings={SETTINGS} onChange={setConfig} />
           </div>
         )}

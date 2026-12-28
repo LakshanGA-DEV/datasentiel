@@ -28,6 +28,7 @@ const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/lineage", label: "Lineage", icon: GitBranch },
   { href: "/integrations", label: "Integrations", icon: Plug },
   { href: "/developer", label: "Developer Toolkit", icon: Code2 },
+  { href: "/guide", label: "Guide", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -278,7 +279,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <GlobalSearch />
             <div className="ml-auto flex items-center gap-1.5 rounded-full border border-holo/20 bg-midnight/65 p-0.5 backdrop-blur-md sm:gap-2">
               <a href="/api/v1/docs" target="_blank" rel="noreferrer" className="btn btn-sm hidden hover:bg-violet/20 md:inline-flex"><Code2 size={17} /> API</a>
-              <Link href="/developer" className="btn btn-sm hidden hover:bg-violet/20 md:inline-flex"><BookOpen size={17} /> Docs</Link>
+              <Link href="/guide" className="btn btn-sm hidden hover:bg-violet/20 md:inline-flex"><BookOpen size={17} /> Guide</Link>
               <NotificationBell />
               <UserMenu name={user.name} email={user.email} workspace={workspace.name} />
             </div>

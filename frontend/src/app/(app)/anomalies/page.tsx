@@ -66,10 +66,10 @@ function Detect({ onStarted }: { onStarted: (id: string) => void }) {
 export default function AnomaliesPage() {
   return (
     <AnalysisPage title="Anomaly explorer" kinds={["anomalies", "full"]} icon={Radar}
-      description="Rows whose values are unusual for this dataset, found by four methods with different assumptions."
+      description="Rows whose values are unusual for this dataset, found by five methods with different assumptions."
       empty="Choose a dataset above to see which rows stand out and why."
       toolbar={(select) => <Detect onStarted={select} />}>
-      {(a) => a.result?.anomalies ? <AnomalyWorkspace key={a.id} anomalies={a.result.anomalies} /> : <GlassPanel><EmptyState title="This analysis did not look for anomalies" /></GlassPanel>}
+      {(a) => a.result?.anomalies ? <AnomalyWorkspace key={a.id} anomalies={a.result.anomalies} datasetId={a.dataset.dataset_id} /> : <GlassPanel><EmptyState title="This analysis did not look for anomalies" /></GlassPanel>}
     </AnalysisPage>
   );
 }

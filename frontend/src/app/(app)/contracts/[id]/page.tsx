@@ -5,56 +5,13 @@ import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { AnalysesTable } from "@/components/features/analysis";
+import { RuleForm } from "@/components/features/rules";
 import { cx, EmptyState, ErrorState, Field, GlassPanel, InlineError, Loaded, LoadingState, PageHeader, SeverityBadge, TabPanel, Tabs, useToast } from "@/components/ui";
 import { CodeBlock } from "@/components/ui/code";
-import { api, type AnalysisSummary, type Contract, type ContractVersion, type Page, type Rule, type Severity } from "@/lib/api";
-import { dateTime, plural, sentence } from "@/lib/format";
+import { api, type AnalysisSummary, type Contract, type ContractVersion, type Page, type Rule } from "@/lib/api";
+import { dateTime, plural } from "@/lib/format";
 import { useAction, useCanEdit, useDatasets, useVersion } from "@/lib/hooks";
-import { describeRule, LOGICAL_TYPES, newRule, RULE_GROUPS, RULE_INFO, SEVERITIES, type RuleType } from "@/lib/rules";
-
-type Change = (changes: Partial<Record<string, unknown>>) => void;
-const list = (text: string) => text.split(/[\n,]/).map((v) => v.trim()).filter(Boolean);
-const optional = (text: string) => (text === "" ? null : Number(text));
-
-function ListField({ label, help, value, onChange, disabled }: { label: string; help?: string; value: string[]; onChange: (v: string[]) => void; disabled: boolean }) {
-  const [text, setText] = useState(value.join("\n"));
-  return <Field label={label} help={help ?? "One per line, or separated by commas."}>{(p) => <textarea {...p} disabled={disabled} className="field font-mono text-[14px]" rows={Math.min(8, Math.max(3, value.length))} value={text} onChange={(e) => { setText(e.target.value); onChange(list(e.target.value)); }} />}</Field>;
-}
-
-function RuleForm({ rule, columns, change, disabled }: { rule: Rule; columns: string[]; change: Change; disabled: boolean }) {
-  const r = rule as unknown as Record<string, number | null | undefined>;
-  const numeric = (key: string, label: string, props: object = {}, help?: string) => (
-    <Field label={label} help={help}>{(p) => <input {...p} {...props} disabled={disabled} type="number" className="field" value={r[key] ?? ""} onChange={(e) => change({ [key]: optional(e.target.value) })} />}</Field>
-  );
-  const share = (key: string, label: string, help?: string) => (
-    <Field label={label} help={help}>{(p) => <input {...p} disabled={disabled} type="number" min={0} max={100} step="any" className="field" value={+(((r[key] ?? 0) * 100).toFixed(6))} onChange={(e) => change({ [key]: Math.min(1, Math.max(0, Number(e.target.value) / 100)) })} />}</Field>
-  );
-  return (
-    <div className="space-y-4">
-      <p className="text-soft">{RULE_INFO[rule.type].help}</p>
-      {"column" in rule && (
-        <Field label="Column">{(p) => <><input {...p} disabled={disabled} className="field" list="known-columns" value={rule.column} onChange={(e) => change({ column: e.target.value })} required /><datalist id="known-columns">{columns.map((c) => <option key={c} value={c} />)}</datalist></>}</Field>
-      )}
-      {rule.type === "column_type" && <Field label="Expected type">{(p) => <select {...p} disabled={disabled} className="field" value={rule.expected} onChange={(e) => change({ expected: e.target.value })}>{LOGICAL_TYPES.map((t) => <option key={t} value={t}>{sentence(t)}</option>)}</select>}</Field>}
-      {rule.type === "null_limit" && share("max_fraction", "Missing at most, %")}
-      {rule.type === "value_range" && <div className="grid grid-cols-2 gap-3">{numeric("min", "Minimum", { step: "any" })}{numeric("max", "Maximum", { step: "any" })}</div>}
-      {rule.type === "row_count" && <div className="grid grid-cols-2 gap-3">{numeric("min", "At least", { min: 0 })}{numeric("max", "At most", { min: 0 })}</div>}
-      {rule.type === "allowed_values" && <ListField key={rule.id} label="Allowed values" value={rule.values} disabled={disabled} onChange={(values) => change({ values })} />}
-      {(rule.type === "primary_key" || rule.type === "no_extra_columns") && <ListField key={rule.id} label="Columns" value={rule.columns} disabled={disabled} onChange={(value) => change({ columns: value })} />}
-      {rule.type === "pattern" && <Field label="Expression" help="RE2 syntax, for example [A-Z]{2}-\d{4}">{(p) => <input {...p} disabled={disabled} className="field font-mono" value={rule.regex} onChange={(e) => change({ regex: e.target.value })} />}</Field>}
-      {rule.type === "freshness" && numeric("max_age_hours", "Newest value at most this old, hours", { min: 0.1, step: "any" })}
-      {rule.type === "expression" && (
-        <Field label="Condition" help={<>Use and, or, not, in, is null, if … then, + - * / %, abs(), length(), lower(), upper(), trim(). Put names with spaces in `backticks`. Rows with missing values pass unless you write “is not null”.</>}>
-          {(p) => <textarea {...p} disabled={disabled} className="field font-mono text-[14px]" rows={3} maxLength={500} placeholder="if plan == 'premium' then monthly_charges >= 50" value={rule.expression} onChange={(e) => change({ expression: e.target.value })} />}
-        </Field>
-      )}
-      {"tolerance" in rule && share("tolerance", "Exceptions allowed, %", "Share of values that may break the rule before it fails.")}
-      <Field label="Severity" help="The policy decides what a failure of this severity does.">{(p) => <select {...p} disabled={disabled} className="field" value={rule.severity} onChange={(e) => change({ severity: e.target.value as Severity })}>{SEVERITIES.map((s) => <option key={s} value={s}>{sentence(s)}</option>)}</select>}</Field>
-      <Field label="Advice when it fails" help="Optional. Replaces the standard recommendation.">{(p) => <input {...p} disabled={disabled} className="field" maxLength={300} value={rule.recommendation ?? ""} onChange={(e) => change({ recommendation: e.target.value || null })} />}</Field>
-      <Field label="Rule id" help="Letters, digits, dots, dashes and underscores. Reports refer to it.">{(p) => <input {...p} disabled={disabled} className="field font-mono text-[14px]" pattern="[A-Za-z0-9_.\-]+" maxLength={80} value={rule.id} onChange={(e) => change({ id: e.target.value })} />}</Field>
-    </div>
-  );
-}
+import { describeRule, newRule, RULE_GROUPS, RULE_INFO, type RuleType } from "@/lib/rules";
 
 /** Local ids keep the selection stable while a rule id is being edited. */
 type Draft = { key: number; rule: Rule };

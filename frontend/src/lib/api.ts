@@ -41,6 +41,11 @@ export type ApiKey = S["ApiKeyOut"];
 export type ApiKeyCreated = S["ApiKeyCreated"];
 export type User = S["UserOut"];
 export type AuditEvent = S["AuditOut"];
+export type History = S["HistoryOut"];
+export type Relationships = S["Relationships"];
+export type RelationshipChange = S["RelationshipChange"];
+export type CleaningPlan = S["CleaningPlan"];
+export type ErasurePreview = S["ErasurePreview"];
 export type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 
 export class ApiError extends Error {

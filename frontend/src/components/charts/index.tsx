@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, type ReactNode } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ColumnProfile, FeatureDrift, Overview, QualityScore } from "@/lib/api";
 import { dateTime, integer, number, percent, score as formatScore, words } from "@/lib/format";
 import { useReducedMotion } from "@/lib/hooks";
@@ -284,5 +284,44 @@ export function QualityTrend({ points, onSelect, height = 230 }: { points: Overv
         </AreaChart>
       </ResponsiveContainer>
     </div>
+  );
+}
+
+/* ------------------------------------------------------- over versions */
+
+export type VersionPoint = { number: number; value: number | null; low?: number | null; high?: number | null; note?: string | null };
+
+/** One measure from version to version. Versions without a value leave a gap. */
+export function VersionChart({ title, points, format, floor, height = 170 }: { title: string; points: VersionPoint[]; format: (value: number) => string; floor?: number; height?: number }) {
+  const still = useReducedMotion();
+  const data = points.map((p) => ({ ...p, name: `v${p.number}`, band: p.low != null && p.high != null ? [p.low, p.high] : null }));
+  const known = points.filter((p) => p.value !== null);
+  const latest = known.at(-1);
+  const banded = data.some((d) => d.band);
+  return (
+    <figure className="min-w-0">
+      <figcaption className="mb-2 flex items-baseline justify-between gap-3"><span className="text-[14px] text-soft">{title}</span><span className="tabular text-[17px] font-semibold">{latest ? format(latest.value!) : "–"}</span></figcaption>
+      {known.length ? (
+        <div role="img" aria-label={`${title}: ${known.map((p) => `v${p.number} ${format(p.value!)}`).join(", ")}.`}>
+          <ResponsiveContainer width="100%" height={height}>
+            <ComposedChart data={data} margin={{ left: 0, right: 10, top: 8, bottom: 0 }} accessibilityLayer>
+              {grid}
+              <XAxis dataKey="name" {...axis} minTickGap={18} padding={{ left: 12, right: 12 }} />
+              <YAxis {...axis} width={58} tickCount={4} tickFormatter={(v: number) => format(v)} domain={[floor ?? "auto", "auto"]} allowDecimals />
+              <Tooltip cursor={{ stroke: "#ffd18a", strokeOpacity: 0.55 }} content={({ active, payload }) => {
+                const p = payload?.[0]?.payload as (typeof data)[number] | undefined;
+                return active && p ? <TipBox title={p.name} rows={[
+                  { name: title, value: p.value === null ? "Not measured" : format(p.value), colour: "var(--color-gold)" },
+                  ...(p.band ? [{ name: "Middle 90%", value: `${format(p.band[0]!)} to ${format(p.band[1]!)}` }] : []),
+                  ...(p.note ? [{ name: "Note", value: p.note }] : []),
+                ]} /> : null;
+              }} />
+              {banded && <Area dataKey="band" stroke="none" fill="#a855f7" fillOpacity={0.24} isAnimationActive={!still} />}
+              <Line dataKey="value" type="linear" stroke="#ffd18a" strokeWidth={2} dot={{ r: 3.5, fill: "#ffd18a", stroke: "#1b1027", strokeWidth: 2 }} activeDot={{ r: 5.5, fill: "#fff8ff", stroke: "#ed4fcb", strokeWidth: 2 }} isAnimationActive={!still} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      ) : <p className="grid place-items-center rounded-xl border border-dashed border-holo/25 text-[14px] text-muted" style={{ height }}>Not measured yet</p>}
+    </figure>
   );
 }

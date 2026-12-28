@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type * as A from "./api";
 import { api, query } from "./api";
 
@@ -44,10 +44,23 @@ export const useProfile = (versionId: string | null | undefined) =>
     staleTime: Infinity,
   });
 
-export const useContracts = () => useQuery({ queryKey: ["contracts"], queryFn: () => api<A.Page<A.Contract>>("/contracts?limit=200") });
-export const usePolicies = () => useQuery({ queryKey: ["policies"], queryFn: () => api<A.Page<A.Policy>>("/policies?limit=200") });
+export const useContracts = (archived = false) => useQuery({ queryKey: ["contracts", archived], queryFn: () => api<A.Page<A.Contract>>(`/contracts?limit=200${archived ? "&archived=true" : ""}`) });
+export const usePolicies = (archived = false) => useQuery({ queryKey: ["policies", archived], queryFn: () => api<A.Page<A.Policy>>(`/policies?limit=200${archived ? "&archived=true" : ""}`) });
 
 const active = (status: string | undefined) => status === "queued" || status === "running";
+
+/** Finished results never change. Everything else may look different after a run or a write. */
+const changeable = { predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] !== "analysis" && q.queryKey[0] !== "profile" };
+
+/** Refreshes lists, counts and notifications at the moment a run ends. */
+function useRefreshWhenDone(running: boolean) {
+  const client = useQueryClient();
+  const before = useRef(running);
+  useEffect(() => {
+    if (before.current && !running) void client.invalidateQueries(changeable);
+    before.current = running;
+  }, [running, client]);
+}
 
 export const useAnalyses = (params: { dataset_id?: string; decision?: string; kind?: A.AnalysisKind[]; limit?: number; offset?: number } = {}) =>
   useQuery({
@@ -70,6 +83,7 @@ export function useAnalysis(id: string | null | undefined) {
     enabled: !!id,
     refetchInterval: (q) => (active(q.state.data?.status) ? 900 : false),
   });
+  useRefreshWhenDone(active(status.data?.status));
   const done = status.data?.status === "completed";
   const full = useQuery({
     queryKey: ["analysis", id],
@@ -87,8 +101,8 @@ export function useAnalysis(id: string | null | undefined) {
   };
 }
 
-export const useOverview = (days: number) =>
-  useQuery({
+export function useOverview(days: number) {
+  const overview = useQuery({
     queryKey: ["overview", days],
     queryFn: () => api<A.Overview>(`/overview?days=${days}`),
     placeholderData: keepPreviousData,
@@ -97,6 +111,10 @@ export const useOverview = (days: number) =>
       return queue && queue.queued + queue.running > 0 ? 2000 : 30_000;
     },
   });
+  const queue = overview.data?.queue;
+  useRefreshWhenDone(!!queue && queue.queued + queue.running > 0);
+  return overview;
+}
 
 /** A write that refreshes everything on screen when it succeeds. */
 export function useAction<Input, Output>(run: (input: Input) => Promise<Output>, onSuccess?: (output: Output, input: Input) => void) {
@@ -104,7 +122,7 @@ export function useAction<Input, Output>(run: (input: Input) => Promise<Output>,
   return useMutation({
     mutationFn: run,
     onSuccess: (output, input) => {
-      void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "analysis" && q.queryKey[0] !== "profile" });
+      void client.invalidateQueries(changeable);
       onSuccess?.(output, input);
     },
   });

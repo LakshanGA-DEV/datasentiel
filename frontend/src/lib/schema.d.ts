@@ -314,6 +314,70 @@ export interface paths {
         patch: operations["update_dataset_api_v1_datasets__dataset_id__patch"];
         trace?: never;
     };
+    "/api/v1/datasets/{dataset_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Dataset
+         * @description Bring an archived dataset back.
+         */
+        post: operations["restore_dataset_api_v1_datasets__dataset_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/{dataset_id}/erasure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Erasure
+         * @description What erasing the dataset would remove. Changes nothing.
+         */
+        get: operations["preview_erasure_api_v1_datasets__dataset_id__erasure_get"];
+        put?: never;
+        /**
+         * Erase Dataset
+         * @description Delete the dataset, its files, versions and analyses for good. Owners only.
+         */
+        post: operations["erase_dataset_api_v1_datasets__dataset_id__erasure_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/{dataset_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get History
+         * @description Size, quality and drift of each version, oldest first. Name a ``column`` to follow it as well.
+         */
+        get: operations["get_history_api_v1_datasets__dataset_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/datasets/{dataset_id}/versions": {
         parameters: {
             query?: never;
@@ -378,6 +442,26 @@ export interface paths {
         };
         /** Profile */
         get: operations["profile_api_v1_dataset_versions__version_id__profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dataset-versions/{version_id}/cleaning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cleaning Plan
+         * @description Repairs for the problems in the profile, as a pandas script to run on your own copy.
+         */
+        get: operations["get_cleaning_plan_api_v1_dataset_versions__version_id__cleaning_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -537,6 +621,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/contracts/{contract_id}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Rule
+         * @description Add one rule, or replace the rule with the same id, as a new version.
+         */
+        post: operations["add_rule_api_v1_contracts__contract_id__rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/{contract_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Contract */
+        post: operations["restore_contract_api_v1_contracts__contract_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/contracts/{contract_id}/analyses": {
         parameters: {
             query?: never;
@@ -611,6 +732,23 @@ export interface paths {
         head?: never;
         /** Rename Policy */
         patch: operations["rename_policy_api_v1_policies__policy_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/policies/{policy_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Policy */
+        post: operations["restore_policy_api_v1_policies__policy_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/policies/{policy_id}/versions": {
@@ -1041,6 +1179,11 @@ export interface components {
             decision: components["schemas"]["GateDecision"];
             /** Explanations */
             explanations: components["schemas"]["Explanation"][];
+            /**
+             * Summary
+             * @default []
+             */
+            summary: string[];
         };
         /** AnalysisSummary */
         AnalysisSummary: {
@@ -1084,7 +1227,7 @@ export interface components {
         /** AnomalyConfig */
         AnomalyConfig: {
             /** Methods */
-            methods?: ("robust_z" | "iqr" | "z_score" | "isolation_forest")[];
+            methods?: ("robust_z" | "iqr" | "z_score" | "isolation_forest" | "placeholder")[];
             /**
              * Robust Z Threshold
              * @description |0.6745 (x - median) / MAD| above this.
@@ -1135,11 +1278,11 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "robust_z" | "iqr" | "z_score" | "isolation_forest";
+            method: "robust_z" | "iqr" | "z_score" | "isolation_forest" | "placeholder";
             /** Score */
             score: number | null;
             /** Threshold */
-            threshold: number;
+            threshold: number | null;
         };
         /** AnomalyRecord */
         AnomalyRecord: {
@@ -1147,7 +1290,7 @@ export interface components {
             row: number;
             severity: components["schemas"]["Severity"];
             /** Methods */
-            methods: ("robust_z" | "iqr" | "z_score" | "isolation_forest")[];
+            methods: ("robust_z" | "iqr" | "z_score" | "isolation_forest" | "placeholder")[];
             /** Features */
             features: string[];
             /** Details */
@@ -1238,6 +1381,22 @@ export interface components {
             last_used_at: string | null;
             /** Revoked At */
             revoked_at: string | null;
+        };
+        /**
+         * Association
+         * @description The strongest relation between two columns of one dataset.
+         */
+        Association: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /** A Level */
+            a_level?: string | null;
+            /** B Level */
+            b_level?: string | null;
+            /** Strength */
+            strength: number;
         };
         /** AuditOut */
         AuditOut: {
@@ -1356,6 +1515,11 @@ export interface components {
             inconsistent_count: number;
             /** Inconsistent Examples */
             inconsistent_examples: string[][];
+            /**
+             * Possible Typos
+             * @default []
+             */
+            possible_typos: string[][];
         };
         /** CategoryCount */
         CategoryCount: {
@@ -1365,6 +1529,49 @@ export interface components {
             count: number;
             /** Fraction */
             fraction: number;
+        };
+        /** CleaningPlan */
+        CleaningPlan: {
+            /** Steps */
+            steps: components["schemas"]["CleaningStep"][];
+            /** Script */
+            script: string;
+        };
+        /** CleaningStep */
+        CleaningStep: {
+            /** Title */
+            title: string;
+            /** Column */
+            column?: string | null;
+            /** Affected */
+            affected?: number | null;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+        };
+        /** ColumnPoint */
+        ColumnPoint: {
+            /** Number */
+            number: number;
+            logical_type: components["schemas"]["LogicalType"];
+            /** Missing Fraction */
+            missing_fraction: number;
+            /** Unique Count */
+            unique_count: number;
+            /** Placeholders */
+            placeholders: number;
+            /** Median */
+            median: number | null;
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /** Top Value */
+            top_value: string | null;
+            /** Top Fraction */
+            top_fraction: number | null;
         };
         /** ColumnProfile */
         ColumnProfile: {
@@ -1396,6 +1603,19 @@ export interface components {
             numeric?: components["schemas"]["NumericStats"] | null;
             categorical?: components["schemas"]["CategoricalStats"] | null;
             datetime?: components["schemas"]["DatetimeStats"] | null;
+            /**
+             * Placeholders
+             * @default []
+             */
+            placeholders: components["schemas"]["Placeholder"][];
+            /** Usual Min */
+            usual_min?: number | null;
+            /** Usual Max */
+            usual_max?: number | null;
+            /** Formatted As */
+            formatted_as?: string | null;
+            /** Personal Data */
+            personal_data?: string | null;
         };
         /**
          * ColumnSchema
@@ -1624,6 +1844,17 @@ export interface components {
             columns: components["schemas"]["ColumnProfile"][];
             /** Observations */
             observations: components["schemas"]["Observation"][];
+            relationships?: components["schemas"]["Relationships"] | null;
+            /**
+             * Leakage
+             * @default []
+             */
+            leakage: components["schemas"]["LeakageHint"][];
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
         };
         /** DatasetUpdate */
         DatasetUpdate: {
@@ -1676,6 +1907,8 @@ export interface components {
                 [key: string]: unknown;
             };
             decision: components["schemas"]["GateDecision"];
+            /** In Plain Words */
+            in_plain_words: string[];
         };
         /** DimensionScore */
         DimensionScore: {
@@ -1744,8 +1977,8 @@ export interface components {
         DriftConfig: {
             /**
              * Alpha
-             * @description False discovery rate across features.
-             * @default 0.05
+             * @description False discovery rate: across features, and across pairs of columns.
+             * @default 0.01
              */
             alpha: number;
             /**
@@ -1781,6 +2014,28 @@ export interface components {
              */
             wasserstein_significant: number;
             /**
+             * Moved Potential
+             * @description Categories: share of rows that moved to another category.
+             * @default 0.05
+             */
+            moved_potential: number;
+            /**
+             * Moved Significant
+             * @default 0.15
+             */
+            moved_significant: number;
+            /**
+             * Class Ratio Potential
+             * @description Label only: factor by which the share of one class changed.
+             * @default 1.5
+             */
+            class_ratio_potential: number;
+            /**
+             * Class Ratio Significant
+             * @default 2
+             */
+            class_ratio_significant: number;
+            /**
              * Missingness Potential
              * @description Absolute change in missing share.
              * @default 0.05
@@ -1814,6 +2069,23 @@ export interface components {
              * @default 0.9
              */
             identifier_ratio: number;
+            /**
+             * Relationships
+             * @description Also compare how pairs of columns go together.
+             * @default true
+             */
+            relationships: boolean;
+            /**
+             * Relationship Potential
+             * @description Change of a correlation.
+             * @default 0.1
+             */
+            relationship_potential: number;
+            /**
+             * Relationship Significant
+             * @default 0.25
+             */
+            relationship_significant: number;
         };
         /** DriftResult */
         DriftResult: {
@@ -1841,6 +2113,40 @@ export interface components {
             reference_rows: number;
             /** Current Rows */
             current_rows: number;
+            /**
+             * Relationships
+             * @default []
+             */
+            relationships: components["schemas"]["RelationshipChange"][];
+            /**
+             * Compared Relationships
+             * @default 0
+             */
+            compared_relationships: number;
+        };
+        /** ErasureIn */
+        ErasureIn: {
+            /**
+             * Confirm
+             * @description The dataset's name, typed again.
+             */
+            confirm: string;
+        };
+        /**
+         * ErasurePreview
+         * @description What erasing a dataset removes for good.
+         */
+        ErasurePreview: {
+            /** Name */
+            name: string;
+            /** Versions */
+            versions: number;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Analyses */
+            analyses: number;
+            /** Analyses Of Other Datasets */
+            analyses_of_other_datasets: number;
         };
         /** ErrorBody */
         ErrorBody: {
@@ -1906,7 +2212,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "robust_z" | "iqr" | "z_score" | "isolation_forest";
+            method: "robust_z" | "iqr" | "z_score" | "isolation_forest" | "placeholder";
             /** Count */
             count: number;
             /** Fraction */
@@ -1917,6 +2223,12 @@ export interface components {
             upper_bound: number | null;
             /** Max Score */
             max_score: number | null;
+            /**
+             * Scale
+             * @default linear
+             * @enum {string}
+             */
+            scale: "linear" | "square root" | "cube root" | "logarithm";
         };
         /** FeatureDrift */
         FeatureDrift: {
@@ -1953,6 +2265,15 @@ export interface components {
             wasserstein?: number | null;
             /** Wasserstein Normalized */
             wasserstein_normalized?: number | null;
+            /** Share Moved */
+            share_moved?: number | null;
+            /** Class Ratio */
+            class_ratio?: number | null;
+            /**
+             * Infinite Values
+             * @default 0
+             */
+            infinite_values: number;
             /**
              * Tests
              * @default []
@@ -2112,6 +2433,27 @@ export interface components {
              */
             schema_change: "ignore" | "warn" | "block";
             /**
+             * Relationship Drift
+             * @description Two columns no longer go together as before.
+             * @default warn
+             * @enum {string}
+             */
+            relationship_drift: "ignore" | "warn" | "block";
+            /**
+             * Suspicious Values
+             * @description Placeholders such as -999 or '?', and infinite values, stored as data.
+             * @default warn
+             * @enum {string}
+             */
+            suspicious_values: "ignore" | "warn" | "block";
+            /**
+             * Possible Leakage
+             * @description A column gives the label away.
+             * @default warn
+             * @enum {string}
+             */
+            possible_leakage: "ignore" | "warn" | "block";
+            /**
              * Insufficient Evidence
              * @default warn
              * @enum {string}
@@ -2157,6 +2499,57 @@ export interface components {
          * @enum {string}
          */
         GateStatus: "PASS" | "WARNING" | "BLOCK";
+        /** HistoryOut */
+        HistoryOut: {
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Points */
+            points: components["schemas"]["HistoryPoint"][];
+            /** Columns */
+            columns: string[];
+            /** Column */
+            column: string | null;
+            /** Series */
+            series: components["schemas"]["ColumnPoint"][];
+        };
+        /** HistoryPoint */
+        HistoryPoint: {
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+            /** Number */
+            number: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Row Count */
+            row_count: number;
+            /** Column Count */
+            column_count: number;
+            /** Missing Fraction */
+            missing_fraction: number | null;
+            /** Duplicate Fraction */
+            duplicate_fraction: number | null;
+            /** Analysis Id */
+            analysis_id: string | null;
+            /** Decision */
+            decision: ("PASS" | "WARNING" | "BLOCK") | null;
+            /** Quality Score */
+            quality_score: number | null;
+            /** Drift */
+            drift: string | null;
+            /** Dimensions */
+            dimensions: {
+                [key: string]: number | null;
+            };
+        };
         /**
          * IngestIssue
          * @description Something ingestion noticed. Never raised silently, always stored.
@@ -2205,6 +2598,8 @@ export interface components {
             compared: number;
             /** Drifted */
             drifted: number;
+            /** Relations Changed */
+            relations_changed: number;
             /** Max Psi */
             max_psi: number | null;
             /** Max Ks */
@@ -2221,6 +2616,15 @@ export interface components {
             scores: {
                 [key: string]: unknown;
             };
+        };
+        /** LeakageHint */
+        LeakageHint: {
+            /** Column */
+            column: string;
+            /** Score */
+            score: number;
+            /** Message */
+            message: string;
         };
         /** LineageEdge */
         LineageEdge: {
@@ -2357,7 +2761,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "robust_z" | "iqr" | "z_score" | "isolation_forest";
+            method: "robust_z" | "iqr" | "z_score" | "isolation_forest" | "placeholder";
             /** Rows */
             rows: number;
         };
@@ -2378,6 +2782,16 @@ export interface components {
             /** Q Value */
             q_value?: number | null;
             classification: components["schemas"]["DriftClass"];
+            /**
+             * Reference Placeholders
+             * @default 0
+             */
+            reference_placeholders: number;
+            /**
+             * Current Placeholders
+             * @default 0
+             */
+            current_placeholders: number;
         };
         /** NamedUpdate */
         NamedUpdate: {
@@ -2551,6 +2965,7 @@ export interface components {
             /** Activity */
             activity: components["schemas"]["AuditOut"][];
             queue: components["schemas"]["QueueState"];
+            setup: components["schemas"]["SetupOut"];
         };
         /** Page[AnalysisSummary] */
         Page_AnalysisSummary_: {
@@ -2649,6 +3064,19 @@ export interface components {
             type: "pattern";
             /** Regex */
             regex: string;
+        };
+        /** Placeholder */
+        Placeholder: {
+            /** Value */
+            value: string;
+            /** Count */
+            count: number;
+            /** Fraction */
+            fraction: number;
+            /** Certain */
+            certain: boolean;
+            /** Reason */
+            reason: string;
         };
         /** PolicyIn */
         PolicyIn: {
@@ -2807,6 +3235,43 @@ export interface components {
              */
             workspace: string;
         };
+        /**
+         * RelationshipChange
+         * @description The relation of two columns before and after, as a correlation.
+         */
+        RelationshipChange: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /** A Level */
+            a_level?: string | null;
+            /** B Level */
+            b_level?: string | null;
+            /** Reference */
+            reference: number;
+            /** Current */
+            current: number;
+            /** Difference */
+            difference: number;
+            /** P Value */
+            p_value: number;
+            /** Q Value */
+            q_value: number;
+            classification: components["schemas"]["DriftClass"];
+            severity: components["schemas"]["Severity"];
+        };
+        /** Relationships */
+        Relationships: {
+            /** Columns */
+            columns: string[];
+            /** Rows Used */
+            rows_used: number;
+            /** Matrix */
+            matrix: number[][];
+            /** Strongest */
+            strongest: components["schemas"]["Association"][];
+        };
         /** RequiredColumn */
         RequiredColumn: {
             /** Id */
@@ -2849,6 +3314,16 @@ export interface components {
             min?: number | null;
             /** Max */
             max?: number | null;
+        };
+        /** RuleIn */
+        RuleIn: {
+            /** Rule */
+            rule: components["schemas"]["RequiredColumn"] | components["schemas"]["ColumnType"] | components["schemas"]["NullLimit"] | components["schemas"]["ValueRange"] | components["schemas"]["AllowedValues"] | components["schemas"]["Pattern"] | components["schemas"]["Unique"] | components["schemas"]["PrimaryKey"] | components["schemas"]["RowCount"] | components["schemas"]["Freshness"] | components["schemas"]["NoExtraColumns"] | components["schemas"]["Expression"];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** RuleResult */
         RuleResult: {
@@ -2953,6 +3428,22 @@ export interface components {
             subtitle: string;
         };
         /**
+         * SetupOut
+         * @description Which first steps the workspace has done.
+         */
+        SetupOut: {
+            /** Dataset */
+            dataset: boolean;
+            /** Contract */
+            contract: boolean;
+            /** Baseline */
+            baseline: boolean;
+            /** Analysis */
+            analysis: boolean;
+            /** Api Key */
+            api_key: boolean;
+        };
+        /**
          * Severity
          * @enum {string}
          */
@@ -2965,7 +3456,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "robust_z" | "iqr" | "z_score" | "isolation_forest";
+            method: "robust_z" | "iqr" | "z_score" | "isolation_forest" | "placeholder";
             /** Reason */
             reason: string;
         };
@@ -4068,6 +4559,172 @@ export interface operations {
             };
         };
     };
+    restore_dataset_api_v1_datasets__dataset_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_erasure_api_v1_datasets__dataset_id__erasure_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasurePreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    erase_dataset_api_v1_datasets__dataset_id__erasure_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasurePreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_history_api_v1_datasets__dataset_id__history_get: {
+        parameters: {
+            query?: {
+                column?: string | null;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_versions_api_v1_datasets__dataset_id__versions_get: {
         parameters: {
             query?: {
@@ -4256,6 +4913,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_cleaning_plan_api_v1_dataset_versions__version_id__cleaning_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CleaningPlan"];
                 };
             };
             /** @description Unauthorized */
@@ -4733,6 +5430,90 @@ export interface operations {
             };
         };
     };
+    add_rule_api_v1_contracts__contract_id__rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restore_contract_api_v1_contracts__contract_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     contract_history_api_v1_contracts__contract_id__analyses_get: {
         parameters: {
             query?: {
@@ -4953,6 +5734,46 @@ export interface operations {
                 "application/json": components["schemas"]["NamedUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restore_policy_api_v1_policies__policy_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
