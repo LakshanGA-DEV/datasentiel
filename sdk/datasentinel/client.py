@@ -10,6 +10,7 @@ print(decision.status)
 
 from __future__ import annotations
 
+import builtins
 import os
 import time
 from collections.abc import Iterator
@@ -385,6 +386,16 @@ class Analyses(_Resource):
 
     def decision(self, analysis_id: str) -> Decision:
         return Decision.from_api(self._client.request("GET", f"/analyses/{_quote(analysis_id)}/decision"))
+
+    def rows(self, analysis_id: str, rule_id: str) -> builtins.list[int]:
+        """Every row number (1 = first data row) that breaks a contract rule. A result lists only the first few."""
+        path = f"/analyses/{_quote(analysis_id)}/rules/{_quote(rule_id)}/rows"
+        found: builtins.list[int] = []
+        while True:
+            page = self._client.request("GET", path, params={"limit": 10_000, "offset": len(found)})
+            found += page["rows"]
+            if not page["rows"] or len(found) >= page["total"]:
+                return found
 
     def report(self, analysis_id: str, format: str = "markdown") -> str:
         """The report as ``markdown``, ``html`` or ``json`` text."""

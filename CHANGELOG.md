@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Rule `matches_reference`.** Compares every row with the same row in the reference version. Finds changed labels and values that are allowed but not
+  what they were.
+- **Label check.** On request, looks for labels that the other columns speak against, tests itself on the same data first, and says how far its answer
+  can be trusted. The policy decides what suspect labels mean; the default is a warning. See [LABEL_CHECK.md](docs/LABEL_CHECK.md).
+- **All rows that break a rule**, page by page: `GET /analyses/{id}/rules/{rule_id}/rows`, `client.analyses.rows()` in the SDK.
 - A landing page at `/landing.html`, linked from the sign-in page.
 
 ## 1.1.0 – 29 December 2026

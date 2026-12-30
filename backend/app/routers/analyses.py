@@ -14,7 +14,7 @@ from datasentinel_engine.types import Model
 from ..errors import conflict
 from ..models import Analysis, AnalysisKind, RunStatus
 from ..queue import wake_worker
-from ..schemas import AnalysisIn, AnalysisOut, AnalysisSummary, DocumentRef, Page, VersionRef
+from ..schemas import AnalysisIn, AnalysisOut, AnalysisSummary, DocumentRef, Page, RuleRowsOut, VersionRef
 from ..security import Editor, SessionDep, Viewer
 from ..services import analyses
 from .datasets import Limit, Offset
@@ -98,6 +98,29 @@ def get_decision(analysis_id: uuid.UUID, caller: Viewer, session: SessionDep) ->
         policy=s.policy, config=a.config, decision=result.decision,
         in_plain_words=result.summary,
     )  # fmt: skip
+
+
+@router.get("/analyses/{analysis_id}/rules/{rule_id}/rows")
+def get_rule_rows(
+    analysis_id: uuid.UUID,
+    rule_id: str,
+    caller: Viewer,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=10_000)] = 1_000,
+    offset: Offset = 0,
+) -> RuleRowsOut:
+    """All row numbers that break a rule, so that one bad record can be found again."""
+    a = analyses.find(session, caller, analysis_id, with_result=True)
+    _finished(a)
+    rows = analyses.rule_rows(a, rule_id)
+    return RuleRowsOut(
+        analysis_id=a.id,
+        rule_id=rule_id,
+        rows=rows[offset : offset + limit],
+        total=len(rows),
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/analyses/{analysis_id}/report", response_class=Response)

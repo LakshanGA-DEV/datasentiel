@@ -12,6 +12,7 @@ from .contracts.evaluator import ContractResult
 from .drift.detector import DriftClass, DriftResult, FeatureDrift
 from .drift.detector import format_p as _p
 from .gate import GateDecision
+from .labels import LabelCheck
 from .profiling import DatasetProfile
 from .types import Model, Severity
 
@@ -152,6 +153,7 @@ def explain_all(
     contract: ContractResult | None,
     drift: DriftResult | None,
     anomalies: AnomalyResult | None,
+    labels: LabelCheck | None = None,
 ) -> list[Explanation]:
     items: list[Explanation] = []
     for r in contract.results if contract else []:
@@ -264,6 +266,26 @@ def explain_all(
                 observed=[f"Duplicates make up {profile.duplicate_fraction:.2%} of {profile.row_count:,} rows."],
                 possible_causes=["The same extract was loaded twice.", "A join multiplied rows."],
                 next_steps=["Remove duplicates before splitting data, so copies do not land in both train and test."],
+            )
+        )
+    if labels and labels.suspects and labels.reliability == "reliable":
+        first = labels.listed[0]
+        items.append(
+            Explanation(
+                subject=labels.column,
+                source="labels.listed",
+                severity=Severity.MEDIUM,
+                headline=f"{labels.suspects:,} labels in '{labels.column}' are probably wrong.",
+                observed=[
+                    f"Row {first.row} says '{first.given}', but rows like it say '{first.suggested}'.",
+                    f"In a test with {labels.self_test.planted if labels.self_test else 0:,} labels swapped on purpose, the "
+                    f"check noticed {labels.self_test.found if labels.self_test else 0:.0%} of them.",
+                ],
+                possible_causes=["Labels were entered by hand, joined to the wrong row, or given by an older rule."],
+                next_steps=[
+                    "Look at the listed rows, the most likely ones first, and correct what is wrong.",
+                    "A mistake that runs through the whole dataset is not found this way. Write a rule for what must hold.",
+                ],
             )
         )
     if anomalies and anomalies.anomalous_rows:

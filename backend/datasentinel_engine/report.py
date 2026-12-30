@@ -8,6 +8,7 @@ from typing import Any
 from .anomaly import AnomalyResult
 from .drift.detector import DriftResult
 from .gate import Finding, GateDecision
+from .labels import LabelCheck
 from .pipeline import AnalysisResult
 from .types import Model
 
@@ -68,6 +69,28 @@ def _strongest(result: AnalysisResult) -> list[list[Any]]:
 
     found = result.profile.relationships.strongest[:10] if result.profile.relationships else []
     return [[f"{side(r.a, r.a_level)} and {side(r.b, r.b_level)}", f"{r.strength:+.2f}"] for r in found]
+
+
+_LABEL_HEADER = ["Row", "Label", "Rows like it say", "Chance that it is wrong"]
+
+
+def _label_rows(labels: LabelCheck) -> list[list[object]]:
+    return [[f"{x.row:,}", x.given, x.suggested, f"{x.probability:.0%}"] for x in labels.listed[:50]]
+
+
+def _label_text(labels: LabelCheck) -> str:
+    if labels.status == "not_checked" or labels.reliability == "none":
+        return labels.reason
+    test = labels.self_test
+    text = f"{labels.suspects:,} of {labels.checked:,} labels in '{labels.column}' "
+    text += (
+        "are probably wrong."
+        if labels.reliability == "reliable"
+        else "look odd. About half of such hints are right here."
+    )
+    if test:
+        text += f" The check noticed {test.found:.0%} of {test.planted:,} labels that it had swapped itself."
+    return text + (" The 50 most likely ones:" if labels.suspects > 50 else "")
 
 
 def _anomaly_text(a: AnomalyResult) -> str:
@@ -151,6 +174,10 @@ def to_markdown(result: AnalysisResult, context: ReportContext) -> str:
             _anomaly_text(a),
             "",
         ]
+    if result.labels:
+        lines += ["## Labels", "", _cell(_label_text(result.labels)), ""]
+        if result.labels.listed:
+            lines += _table(_LABEL_HEADER, _label_rows(result.labels))
     if result.explanations:
         lines += ["## Explanations", ""]
         for e in result.explanations:
@@ -234,6 +261,10 @@ def to_html(result: AnalysisResult, context: ReportContext) -> str:
         )
     if result.anomalies:
         parts.append(f"<h2>Unusual rows</h2><p>{e(_anomaly_text(result.anomalies))}</p>")
+    if result.labels:
+        parts.append(f"<h2>Labels</h2><p>{e(_label_text(result.labels))}</p>")
+        if result.labels.listed:
+            parts.append(table(_LABEL_HEADER, _label_rows(result.labels)))
     if result.explanations:
         parts.append("<h2>Explanations</h2>")
         for x in result.explanations:

@@ -15,6 +15,9 @@
   filler inside the normal range, such as 99 in a column that reaches 120, is not. Write a rule for those.
 - **Label leakage** is checked one column at a time. Two columns that give the label away only together are not found, and a leak that is
   noisy (below 95%) is not either.
+- **The label check finds scattered errors, not systematic ones.** When a whole group of rows is called by the wrong name, that is the pattern the
+  models learn. In the public Seattle weather table a publisher later corrected 391 of 1,461 labels; the check tests itself on that table, sees that
+  it cannot tell, and names nobody. A rule or a comparison with a trusted version finds such errors. See [LABEL_CHECK.md](LABEL_CHECK.md).
 - **Personal data and typing errors** are hints from patterns and spelling. They are neither complete nor certain, and they do not replace a privacy check.
 - **The score is a summary with chosen weights**, not a measured probability of anything. Read the findings.
 - **Benchmarks inject artificial faults**, into synthetic data and into six public datasets. No claim is made about accuracy on your data.

@@ -705,6 +705,19 @@ Get Decision
 
 Returns `200`: DecisionOut.
 
+### `GET /analyses/{analysis_id}/rules/{rule_id}/rows`
+
+All row numbers that break a rule, so that one bad record can be found again.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `analysis_id` | uuid | yes | in path.  |
+| `rule_id` | string | yes | in path.  |
+| `limit` | integer |  | in query.  |
+| `offset` | integer |  | in query.  |
+
+Returns `200`: RuleRowsOut.
+
 ### `GET /analyses/{analysis_id}/report`
 
 Get Report

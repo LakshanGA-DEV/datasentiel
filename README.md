@@ -37,8 +37,10 @@ release when it should. It says what it found, how sure it is and where to start
 - **Profiles** every column: types, gaps, distributions, outliers, spelling variants, duplicates, class balance, hints about personal data.
 - **Finds placeholders.** −1, −999, 99999, `?` or 1900-01-01 look like data and mean "missing". They are recognised by habit and position.
 - **Finds columns that give the label away**, by letting each one predict it alone on rows it has not seen.
-- **Validates against data contracts** with twelve kinds of rules, versioned, editable in the browser or as YAML in your repository. One click
+- **Validates against data contracts** with thirteen kinds of rules, versioned, editable in the browser or as YAML in your repository. One click
   turns a finding into a rule.
+- **Compares row by row with a version you trust**, so that a label that moved to another row is found although every value is allowed.
+- **Finds labels that are probably wrong**, on request, and tests itself on your data first to say [how far to trust the answer](docs/LABEL_CHECK.md).
 - **Detects drift** with PSI, Kolmogorov-Smirnov, Wasserstein, Jensen-Shannon and chi-square. A feature drifts only when the change is
   statistically detectable after correction for many columns *and* large enough to matter.
 - **Finds broken relations.** After a wrong join every column looks unchanged. DataSentinel also compares how pairs of columns go together.
@@ -246,6 +248,7 @@ Speed of a complete analysis with 13 columns on two cores: 10,000 rows: 0.8 s, 2
 ```bash
 python -m benchmarks.detection --quick     # one minute; without --quick about 50
 python -m benchmarks.real_data --quick     # downloads about 60 MB once
+python -m benchmarks.labels --quick        # four of the 19 datasets of the label check
 python -m benchmarks.performance --quick
 ```
 
@@ -292,7 +295,7 @@ What changed in each release: [Changelog](CHANGELOG.md).
 | [API reference](docs/API_REFERENCE.md) | [System architecture](docs/SYSTEM_ARCHITECTURE.md) | [Developer guide](docs/DEVELOPER_GUIDE.md) | [Benchmark methodology](docs/BENCHMARK_METHODOLOGY.md) |
 | [Quality scoring and gate](docs/QUALITY_SCORING.md) | [Database schema](docs/DATABASE_SCHEMA.md) | [Security review](docs/SECURITY_REVIEW.md) | [Performance report](docs/PERFORMANCE_REPORT.md) |
 | [Drift detection](docs/DRIFT_DETECTION.md) | [Statistical methodology](docs/STATISTICAL_METHODOLOGY.md) | [Testing strategy](docs/TESTING_STRATEGY.md) | [Release readiness](docs/RELEASE_READINESS.md) |
-| [Anomaly detection](docs/ANOMALY_DETECTION.md) | [Architectural decisions](docs/ARCHITECTURAL_DECISIONS.md) | [Known limitations](docs/KNOWN_LIMITATIONS.md) | [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md) |
+| [Anomaly detection](docs/ANOMALY_DETECTION.md), [label check](docs/LABEL_CHECK.md) | [Architectural decisions](docs/ARCHITECTURAL_DECISIONS.md) | [Known limitations](docs/KNOWN_LIMITATIONS.md) | [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md) |
 
 ## Licence
 

@@ -13,6 +13,7 @@ from .anomaly import AnomalyResult
 from .contracts.evaluator import ContractResult
 from .drift.detector import DriftClass, DriftResult
 from .ingestion.service import IngestResult
+from .labels import LabelCheck
 from .profiling import DatasetProfile
 from .scoring import DIMENSIONS, QualityScore, ScoringWeights
 from .types import Model, Severity
@@ -59,6 +60,8 @@ class GatePolicy(Model):
         default="warn", description="Placeholders such as -999 or '?', and infinite values, stored as data."
     )
     possible_leakage: Action = Field(default="warn", description="A column gives the label away.")
+    suspect_labels: Action = Field(default="warn", description="Labels that the rest of the data speaks against.")
+    max_suspect_label_fraction: float = Field(default=0.0, ge=0, le=1)
     insufficient_evidence: Action = "warn"
     max_significant_share: float | None = Field(
         default=None, ge=0, le=1, description="Block when more than this share of features drifts significantly."
@@ -321,6 +324,34 @@ def _check_data(
             out.ok("anomalies", message, "anomalies")
 
 
+def _check_labels(out: _Collector, policy: GatePolicy, labels: LabelCheck | None) -> None:
+    if labels is None:
+        return  # nobody asked
+    if labels.status == "not_checked":
+        out.add(
+            "ignore",
+            "labels",
+            f"The labels in '{labels.column}' could not be checked. {labels.reason}",
+            Severity.LOW,
+            "labels",
+        )
+        return
+    if labels.reliability == "none":
+        out.add("ignore", "labels", labels.reason, Severity.LOW, "labels.self_test")
+        return
+    count = f"{labels.suspects:,} of {labels.checked:,} labels in '{labels.column}'"
+    if labels.reliability == "hint":
+        message = f"{count} look odd. In this data only about half of such hints are right, so they are for review."
+        out.add("ignore", "labels", message, Severity.LOW, "labels.listed")
+    elif labels.suspects and labels.share > policy.max_suspect_label_fraction:
+        message = f"{count} are probably wrong ({labels.share:.2%})."
+        out.add(policy.suspect_labels, "labels", message, Severity.MEDIUM, "labels.listed")
+    else:
+        found = labels.self_test.found if labels.self_test else 0.0
+        message = f"{count} are probably wrong. The check notices about {found:.0%} of swapped labels in this data."
+        out.ok("labels", message, "labels")
+
+
 def canonical_hash(payload: Any) -> str:
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(text.encode()).hexdigest()
@@ -335,6 +366,7 @@ def decide(
     contract: ContractResult | None = None,
     drift: DriftResult | None = None,
     anomalies: AnomalyResult | None = None,
+    labels: LabelCheck | None = None,
 ) -> GateDecision:
     """Pure function: the same evidence and policy always give the same decision."""
     out = _Collector()
@@ -342,6 +374,7 @@ def decide(
     _check_contract(out, policy, contract)
     _check_drift(out, policy, drift)
     _check_data(out, policy, profile, ingest, anomalies)
+    _check_labels(out, policy, labels)
     blocking, warnings = out.found["block"], out.found["warn"]
     for group in out.found.values():
         group.sort(key=lambda f: (f.severity.rank, f.check))

@@ -15,6 +15,7 @@ from ..ingestion.table import ColumnData, Table
 from ..types import LogicalType, Model, Severity, clip_text
 from . import models as m
 from .expression import columns_in, find_violations, parse_expression
+from .rows import compare_rows
 
 EVIDENCE_ROWS = 5
 
@@ -63,6 +64,8 @@ class _Check:
     violations: int = 0
     evidence: list[dict[str, Any]] = field(default_factory=list)
     rows: np.ndarray | None = None
+    #: Rows to name for a rule whose findings are not wrong values, such as gaps.
+    listed: np.ndarray | None = None
 
 
 def _percent(part: int, whole: int) -> str:
@@ -80,8 +83,9 @@ def _number(value: float | None) -> str:
 
 
 class _Evaluator:
-    def __init__(self, table: Table, as_of: datetime) -> None:
+    def __init__(self, table: Table, as_of: datetime, reference: Table | None = None) -> None:
         self.table = table
+        self.reference = reference
         self.as_of = as_of
         self._cached: ColumnData | None = None
 
@@ -99,6 +103,8 @@ class _Evaluator:
             names = rule.columns
         elif isinstance(rule, m.Expression):
             names = sorted(columns_in(parse_expression(rule.expression)))
+        elif isinstance(rule, m.MatchesReference):
+            names = [*rule.key, *rule.columns]
         else:
             names = [rule.column]
         return next((name for name in names if not self.table.has(name)), None)
@@ -198,7 +204,7 @@ class _Evaluator:
         return _Check(
             ok, describe(rule), f"{missing:,} of {total:,} values are missing ({fraction:.2%}).",
             f"Find out when '{rule.column}' started to go missing: source outage, join miss or optional field.",
-            checked=total, violations=missing,
+            checked=total, violations=missing, listed=column.missing,
             evidence=[] if ok else [{"row": int(i) + 1, "value": None} for i in np.flatnonzero(column.missing)[:EVIDENCE_ROWS]],
         )  # fmt: skip
 
@@ -310,6 +316,49 @@ class _Evaluator:
             checked=rows, violations=count, evidence=evidence, rows=bad,
         )  # fmt: skip
 
+    def _matches_reference(self, rule: m.MatchesReference) -> _Check:
+        if self.reference is None:
+            return _Check(
+                False, describe(rule), "No reference version was compared, so the rows cannot be checked.",
+                "Set a baseline for the dataset or name a reference version, and run a full analysis.",
+            )  # fmt: skip
+        reference = self.reference
+        gone = next((n for n in [*rule.key, *rule.columns] if not reference.has(n)), None)
+        if gone is not None:
+            return _Check(
+                False, describe(rule), f"The reference version has no column '{gone}'.",
+                "Choose a reference version with the same columns.",
+            )  # fmt: skip
+        found = compare_rows(self.table, reference, rule.key, rule.columns)
+        changed, added, rows = int(found.changed.sum()), int(found.added.sum()), self.table.num_rows
+        bad = found.changed if rule.allow_new_rows else found.changed | found.added
+        count, compared = int(bad.sum()), rows - added if rule.allow_new_rows else rows
+        parts = [f"{changed:,} of {rows - added:,} rows found again have other values"]
+        parts += [f"{added:,} rows are new"] if added else []
+        parts += [f"{found.missing:,} trusted rows are missing"] if found.missing else []
+        # Finding none of the trusted rows again is not agreement.
+        ok = rows > added and (count / compared if compared else 0.0) <= rule.tolerance
+        ok = ok and (rule.allow_missing_rows or found.missing == 0)
+        evidence: list[dict[str, Any]] = []
+        for i in np.flatnonzero(bad)[:EVIDENCE_ROWS]:
+            item: dict[str, Any] = {"row": int(i) + 1}
+            for name, (then, now, differs) in found.cells.items():
+                if differs[i]:
+                    item |= {"column": name, "trusted": _plain(then[i]), "now": _plain(now[i])}
+                    break
+            evidence.append(item)
+        return _Check(
+            ok, describe(rule), "; ".join(parts) + ".",
+            "Compare the listed rows with the trusted version. If the new values are right, make this version the "
+            "baseline.",
+            checked=compared, violations=count, evidence=evidence, rows=bad,
+        )  # fmt: skip
+
+
+def _plain(value: Any) -> Any:
+    """A missing value is None, whatever the type of the column."""
+    return None if value is None or value != value else clip_text(value)
+
 
 def describe(rule: Any) -> str:
     """A plain sentence for what the rule expects."""
@@ -349,15 +398,29 @@ def describe(rule: Any) -> str:
             return f"Only the {len(rule.columns)} listed columns exist"
         case m.Expression():
             return f"{rule.expression}{suffix}"
+        case m.MatchesReference():
+            shown = ", ".join(rule.columns[:6]) + (
+                f" and {len(rule.columns) - 6} more" if len(rule.columns) > 6 else ""
+            )
+            return f"Each ({', '.join(rule.key)}) keeps its trusted {shown}{suffix}"
     raise TypeError(f"Unknown rule {rule!r}")
 
 
-_VALUE_RULES = {"value_range", "allowed_values", "pattern", "expression", "column_type"}
+_VALUE_RULES = {"value_range", "allowed_values", "pattern", "expression", "column_type", "matches_reference"}
 
 
-def evaluate_contract(table: Table, contract: m.Contract, as_of: datetime) -> ContractOutcome:
-    """Evaluate every rule. ``as_of`` is the clock used by freshness rules."""
-    evaluator = _Evaluator(table, as_of)
+def rows_breaking(table: Table, rule: m.Rule, as_of: datetime, reference: Table | None = None) -> np.ndarray:
+    """Every row number (1 = first data row) that breaks a rule. A report keeps only the first few."""
+    check = _Evaluator(table, as_of, reference).run(rule)
+    bad = check.rows if check.rows is not None else check.listed
+    return np.flatnonzero(bad) + 1 if bad is not None else np.array([], dtype=np.int64)
+
+
+def evaluate_contract(
+    table: Table, contract: m.Contract, as_of: datetime, reference: Table | None = None
+) -> ContractOutcome:
+    """Evaluate every rule. ``as_of`` is the clock of freshness rules, ``reference`` the version to match."""
+    evaluator = _Evaluator(table, as_of, reference)
     results: list[RuleResult] = []
     rows = np.zeros(table.num_rows, dtype=bool)
     value_checks: dict[str, tuple[int, int]] = {}

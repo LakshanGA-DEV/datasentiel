@@ -5,6 +5,7 @@ import { DimensionBars, DriftChart, QualityGauge, QualityTrend } from "@/compone
 import { AnalysesTable, RuleResults, RunningPanel } from "@/components/features/analysis";
 import { CleaningPanel } from "@/components/features/cleaning";
 import { FeatureDetail } from "@/components/features/drift";
+import { LabelWorkspace } from "@/components/features/labels";
 import { ChangedRelations } from "@/components/features/relations";
 import { RemovalActions } from "@/components/features/removal";
 import { RuleButton } from "@/components/features/rules";
@@ -265,5 +266,26 @@ describe("from a finding to an action", () => {
     serve({ "/me": me, "/overview": { ...empty, datasets: { total: 1, new_in_range: 1 }, recent: [] } });
     show(<CommandCenter />);
     expect(await screen.findByText(/First steps: 2 of 5 done/)).toBeInTheDocument();
+  });
+});
+
+describe("label check", () => {
+  const labels = {
+    version: 1, column: "kind", status: "checked" as const, reason: "", checked: 200, skipped: 0, classes: 2, features: ["size"], agreement: 0.95, baseline: 0.5,
+    self_test: { planted: 10, found: 0.9, precision: 0.5 }, reliability: "reliable" as const, threshold: 0.5, suspects: 2,
+    listed: [{ row: 12, given: "ant", suggested: "bee", probability: 0.97 }, { row: 40, given: "bee", suggested: "ant", probability: 0.6 }],
+  };
+  it("lists suspects and narrows them to one label", async () => {
+    show(<LabelWorkspace labels={labels} />);
+    expect(screen.getByText("Good")).toBeVisible();
+    expect(screen.getByText("97.0%")).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText("Label"), "bee");
+    expect(screen.queryByText("97.0%")).toBeNull();
+  });
+  it("says that it has no answer instead of showing an empty list", () => {
+    show(<LabelWorkspace labels={{ ...labels, reliability: "none", reason: "So it names nobody.", suspects: 0, listed: [] }} />);
+    expect(screen.getByText("No answer")).toBeVisible();
+    expect(screen.getByText("So it names nobody.")).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
   });
 });

@@ -44,6 +44,7 @@ The engine can be imported and tested on its own. The benchmark suite does exact
 | `placeholders.py` | Values that stand for "missing" |
 | `relationships.py` | How pairs of columns go together, and whether that changed |
 | `leakage.py` | Columns that give the label away |
+| `labels.py` | Labels that the rest of the data speaks against, on request |
 | `cleaning.py` | A pandas script that repairs what the profile found |
 | `schema.py` | Schema fingerprint and schema comparison |
 | `contracts/` | Rule models, evaluation, safe expression language |

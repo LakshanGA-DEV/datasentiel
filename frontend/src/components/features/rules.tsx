@@ -44,6 +44,14 @@ export function RuleForm({ rule, columns, change, disabled }: { rule: Rule; colu
           {(p) => <textarea {...p} disabled={disabled} className="field font-mono text-[14px]" rows={3} maxLength={500} placeholder="if plan == 'premium' then monthly_charges >= 50" value={rule.expression} onChange={(e) => change({ expression: e.target.value })} />}
         </Field>
       )}
+      {rule.type === "matches_reference" && (
+        <>
+          <ListField key={`${rule.id}-key`} label="Key columns" help="Together they identify a row in both versions." value={rule.key} disabled={disabled} onChange={(value) => change({ key: value })} />
+          <ListField key={`${rule.id}-columns`} label="Columns that must not change" value={rule.columns} disabled={disabled} onChange={(value) => change({ columns: value })} />
+          <label className="flex items-center gap-2"><input type="checkbox" disabled={disabled} checked={rule.allow_new_rows ?? true} onChange={(e) => change({ allow_new_rows: e.target.checked })} />New rows are fine</label>
+          <label className="flex items-center gap-2"><input type="checkbox" disabled={disabled} checked={rule.allow_missing_rows ?? true} onChange={(e) => change({ allow_missing_rows: e.target.checked })} />Rows may be missing</label>
+        </>
+      )}
       {"tolerance" in rule && share("tolerance", "Exceptions allowed, %", "Share of values that may break the rule before it fails.")}
       <Field label="Severity" help="The policy decides what a failure of this severity does.">{(p) => <select {...p} disabled={disabled} className="field" value={rule.severity} onChange={(e) => change({ severity: e.target.value as Severity })}>{SEVERITIES.map((s) => <option key={s} value={s}>{sentence(s)}</option>)}</select>}</Field>
       <Field label="Advice when it fails" help="Optional. Replaces the standard recommendation.">{(p) => <input {...p} disabled={disabled} className="field" maxLength={300} value={rule.recommendation ?? ""} onChange={(e) => change({ recommendation: e.target.value || null })} />}</Field>

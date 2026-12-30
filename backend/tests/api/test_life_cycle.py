@@ -260,3 +260,61 @@ def test_a_failed_run_tells_where_it_stopped(api, work, analysed):
     run = api.ok("POST", "/analyses", json={"dataset": dataset, "kind": "drift"})
     work()
     assert api.ok("GET", f"/analyses/{run['id']}/status")["status"] == "failed"
+
+
+# ------------------------------------------------------------- trusted rows
+
+
+def test_a_swapped_label_is_blocked_and_every_bad_row_can_be_listed(api, work):
+    good = "id,label\n" + "\n".join(f"{i},{'a' if i % 2 else 'b'}" for i in range(1, 101)) + "\n"
+    first = api.upload(good.encode(), "labels")
+    dataset, trusted = first["dataset"]["id"], first["version"]["id"]
+    rule = {"id": "kept", "type": "matches_reference", "key": ["id"], "columns": ["label"], "severity": "critical"}
+    contract = api.ok("POST", "/contracts", json={"name": "labels", "body": {"rules": [rule]}})
+    api.ok("PATCH", f"/datasets/{dataset}", json={"baseline_version_id": trusted, "contract_id": contract["id"]})
+
+    def gate(**body):
+        run = api.ok("POST", "/analyses", json={"dataset": dataset, **body})["id"]
+        work()
+        return run, api.ok("GET", f"/analyses/{run}/decision")["decision"]["status"]
+
+    # The trusted version agrees with itself, although there is nothing to compare it with.
+    run, status = gate(dataset_version_id=trusted)
+    assert status != "BLOCK"
+    assert api.ok("GET", f"/analyses/{run}/rules/kept/rows")["total"] == 0
+
+    lines = good.splitlines()
+    for i in range(10, 30):
+        lines[i] = lines[i].replace(",a", ",x").replace(",b", ",a").replace(",x", ",b")
+    api.upload("\n".join(lines).encode(), dataset=dataset)
+    run, status = gate()
+    assert status == "BLOCK"
+    page = api.ok("GET", f"/analyses/{run}/rules/kept/rows", params={"limit": 15})
+    assert (page["rows"], page["total"]) == (list(range(10, 25)), 20)
+    rest = api.ok("GET", f"/analyses/{run}/rules/kept/rows", params={"limit": 15, "offset": 15})
+    assert rest["rows"] == list(range(25, 30))
+    assert api.get(f"/api/v1/analyses/{run}/rules/other/rows").status_code == 404
+
+
+def test_the_label_check_runs_when_asked_and_reaches_the_report(api, work):
+    rng = np.random.default_rng(3)
+    kind = rng.integers(0, 2, 240)
+    label = kind.copy()
+    label[[10, 70, 150]] ^= 1
+    rows = "\n".join(
+        f"{k * 6 + e:.3f},{'yes' if y else 'no'}" for k, e, y in zip(kind, rng.normal(size=240), label, strict=True)
+    )
+    dataset = api.upload(f"size,answer\n{rows}\n".encode(), "answers")["dataset"]["id"]
+
+    def run(**config):
+        made = api.ok("POST", "/analyses", json={"dataset": dataset, "config": {"target_column": "answer", **config}})
+        work()
+        return made["id"], api.ok("GET", f"/analyses/{made['id']}")["result"]
+
+    assert run()[1]["labels"] is None
+    analysis, result = run(check_labels=True)
+    assert {x["row"] for x in result["labels"]["listed"]} == {11, 71, 151}
+    assert any("probably wrong" in f["message"] for f in result["decision"]["warnings"])
+    for kind in ("markdown", "html"):
+        text = api.get(f"/api/v1/analyses/{analysis}/report?format={kind}").text
+        assert "Rows like it say" in text
