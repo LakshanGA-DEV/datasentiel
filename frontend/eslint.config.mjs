@@ -5,5 +5,5 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 export default defineConfig([
   ...nextVitals,
   ...nextTypescript,
-  globalIgnores([".next/**", "next-env.d.ts", "src/lib/schema.d.ts", "playwright-report/**", "test-results/**"]),
+  globalIgnores([".next/**", "public/landing.js", "next-env.d.ts", "src/lib/schema.d.ts", "playwright-report/**", "test-results/**"]),
 ]);

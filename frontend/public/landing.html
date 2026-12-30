@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>DataSentinel — Good enough to train on?</title>
+<link rel="stylesheet" href="landing.css">
+</head>
+<body>
+
+<nav>
+  <a class="brand" href="#top"><span class="lamp"></span>DATASENTINEL<sup>®</sup></a>
+  <div class="nav-links">
+    <a href="#gate">THE GATE</a>
+    <a href="#checks">CHECKS</a>
+    <a href="#verdict">VERDICT</a>
+    <a href="#repair">REPAIR</a>
+  </div>
+  <a class="pill" href="/datasets/new">RUN A CHECK →</a>
+</nav>
+
+<header class="hero" id="top">
+  <div class="hero-kicker"><span class="dot"></span> DATA QUALITY GATE — BEFORE TRAINING, NOT AFTER THE INCIDENT</div>
+  <h1>Good enough<br /><span class="outline">to train</span> on<span class="q">?</span></h1>
+  <div class="hero-sub">
+    <p>Every dataset arrives claiming to be clean. DataSentinel stands at the gate and checks — <strong>profiling, drift, leakage, broken joins, placeholder values</strong> — then stamps one verdict before a single epoch runs.</p>
+    <div class="signal-legend" aria-label="Verdict signals">
+      <span class="p"><i></i>PASS</span>
+      <span class="w"><i></i>WARNING</span>
+      <span class="b"><i></i>BLOCK</span>
+    </div>
+  </div>
+
+  <div class="gate-wrap" id="gate">
+    <div class="gate-panel">
+      <div class="gate-head">
+        <span><span class="file">train_v14.csv</span> · SYNTHETIC SAMPLE · STREAMING THROUGH THE GATE</span>
+        <span class="live">● LIVE DEMO</span>
+      </div>
+      <canvas id="gateCanvas" aria-label="Animated simulation of dataset columns streaming through an inspection gate"></canvas>
+      <div class="stamp" id="stamp">PASS<small id="stampSub">CLEARED TO TRAIN</small></div>
+    </div>
+
+    <div class="faults" role="group" aria-label="Inject a fault into the dataset">
+      <span class="label">INJECT A FAULT →</span>
+      <button class="fault-btn" data-fault="unit" aria-pressed="false"><i></i>Unit change</button>
+      <button class="fault-btn" data-fault="drift" aria-pressed="false"><i></i>Distribution drift</button>
+      <button class="fault-btn severe" data-fault="leakage" aria-pressed="false"><i></i>Leakage column</button>
+      <button class="fault-btn severe" data-fault="join" aria-pressed="false"><i></i>Broken join</button>
+      <button class="fault-btn reset" id="resetBtn">↺ Clean data</button>
+    </div>
+
+    <div class="readout">
+      <div>
+        <h3>QUALITY SCORE — 6 DIMENSIONS</h3>
+        <div class="score-num" id="scoreNum">99<small>/100</small></div>
+        <div class="score-note" id="scoreNote">POLICY: DEFAULT<br />DECISION RECORDED ✓</div>
+        <div class="dims" id="dims"></div>
+      </div>
+      <div>
+        <h3>MEASURED AT THE GATE</h3>
+        <div id="metrics"></div>
+      </div>
+      <div>
+        <h3>FINDINGS</h3>
+        <ul class="findings" id="findings"></ul>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="marquee" aria-hidden="true">
+  <div class="marquee-track" id="marqueeTrack"></div>
+</div>
+
+<section>
+  <div class="sec-kicker reveal">01 — THE PROBLEM</div>
+  <h2 class="manifesto reveal">Models don't fail loudly. Datasets do — <span class="a">quietly</span>, <span class="r">upstream</span>, <span class="g">before you train.</span></h2>
+  <p class="manifesto-sub reveal">A column silently switches units. A join drops a third of your rows. A feature leaks the label and your validation accuracy looks miraculous — right up until production. None of these throw an error. DataSentinel exists to catch them at the one moment it is cheap: before training starts.</p>
+</section>
+
+<section style="padding-top:0">
+  <div class="stats reveal">
+    <div class="stat"><div class="num">12</div><div class="cap">CONTRACT<br />RULE KINDS</div></div>
+    <div class="stat"><div class="num">6</div><div class="cap">QUALITY SCORE<br />DIMENSIONS</div></div>
+    <div class="stat"><div class="num">5</div><div class="cap">DRIFT TESTS<br />PSI · KS · WASSERSTEIN · JS · χ²</div></div>
+    <div class="stat"><div class="num">3</div><div class="cap">VERDICTS<br />PASS · WARNING · BLOCK</div></div>
+  </div>
+</section>
+
+<section id="checks" style="padding-top:0">
+  <div class="sec-kicker reveal">02 — WHAT THE SENTINEL CHECKS</div>
+  <div class="rows" id="rows"></div>
+</section>
+
+<section id="verdict" style="padding-top:0">
+  <div class="sec-kicker reveal">03 — THE VERDICT</div>
+  <div class="verdicts">
+    <article class="verdict p reveal">
+      <div class="word">Pass</div>
+      <p>The data honours its contract. Distributions match the reference, no leakage, relations intact. Training proceeds — and the decision is on record.</p>
+      <div class="when">WHEN → ALL CHECKS WITHIN POLICY<br />ACTION → TRAIN</div>
+    </article>
+    <article class="verdict w reveal">
+      <div class="word">Warning</div>
+      <p>Something moved: drift beyond the comfort band, a unit change, placeholders creeping up. You may train — but you do it knowing exactly what shifted.</p>
+      <div class="when">WHEN → DRIFT / SCALE / PLACEHOLDER SIGNALS<br />ACTION → TRAIN, EYES OPEN</div>
+    </article>
+    <article class="verdict b reveal">
+      <div class="word">Block</div>
+      <p>Label leakage or a broken relation would poison the run and flatter the metrics. The gate stays shut until the data is fixed or the policy is changed — deliberately.</p>
+      <div class="when">WHEN → LEAKAGE / BROKEN RELATIONS<br />ACTION → DO NOT TRAIN</div>
+    </article>
+  </div>
+</section>
+
+<section id="repair" style="padding-top:0">
+  <div class="sec-kicker reveal">04 — FIX IT, THEN SHIP IT</div>
+  <div class="split">
+    <div class="reveal">
+      <h2>A verdict,<br />and the <span class="g">repair script</span><br />to go with it.</h2>
+      <p class="lede">Findings are not a dead end. DataSentinel generates a pandas repair script for the issues it can safely fix — placeholder values, number formats, exact duplicates. Anything that needs a decision, such as dropping a leaking column, is listed and switched off until you choose. So the path from BLOCK back to PASS is a diff you can review, not a mystery.</p>
+      <div class="code" style="margin-top:34px"><span class="c"># example of a reviewed repair script</span>
+<span class="k">import</span> pandas <span class="k">as</span> pd
+
+df = pd.<span class="f">read_csv</span>(<span class="s">"train_v14.csv"</span>)
+
+<span class="c"># placeholders are not measurements</span>
+df = df.<span class="f">replace</span>([-999, -1, <span class="s">"?"</span>, <span class="s">"N/A"</span>], pd.NA)
+
+<span class="c"># bp_systolic arrived in kPa, contract says mmHg</span>
+df[<span class="s">"bp_systolic"</span>] *= 7.50062
+
+<span class="c"># leakage: derived from the label itself</span>
+df = df.<span class="f">drop</span>(columns=[<span class="s">"days_to_churn"</span>])</div>
+    </div>
+    <div class="reveal">
+      <h2>One gate.<br />Every door<br />you <span class="g">already use.</span></h2>
+      <ul class="ifaces">
+        <li><span class="name">Web</span><span class="desc">DROP A FILE,<br />READ THE VERDICT</span></li>
+        <li><span class="name">API</span><span class="desc">POST A DATASET,<br />GET A DECISION</span></li>
+        <li><span class="name">SDK</span><span class="desc">INSIDE YOUR<br />TRAINING SCRIPT</span></li>
+        <li><span class="name">CLI</span><span class="desc">ONE COMMAND<br />IN THE TERMINAL</span></li>
+        <li><span class="name">GitHub Action</span><span class="desc">BLOCK THE PR<br />WHEN DATA BREAKS</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="sec-kicker reveal">05 — YOUR MOVE</div>
+  <h2 class="reveal">Put a gate<br /><span class="outline">before</span> <span class="g">training.</span></h2>
+  <div class="cta-row reveal">
+    <a class="pill solid" href="#gate">TRY THE GATE ↑</a>
+    <a class="pill" href="#checks">SEE EVERY CHECK</a>
+    <span class="note">INJECT A FAULT ABOVE — WATCH THE STAMP CHANGE</span>
+  </div>
+</section>
+
+<footer>
+  <div class="foot-meta">
+    <span>DATASENTINEL — DATA QUALITY GATE</span>
+    <span>PASS · WARNING · BLOCK</span>
+    <span>DECISION RECORDED ✓</span>
+  </div>
+  <div class="wordmark">DATA<span class="g">SENTINEL</span></div>
+</footer>
+
+<script src="landing.js"></script>
+</body>
+</html>

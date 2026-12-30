@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A landing page at `/landing.html`, linked from the sign-in page.
+
 ## 1.1.0 – 29 December 2026
 
 ### Finds more
