@@ -10,6 +10,19 @@ answers **PASS**, **WARNING** or **BLOCK**, with the evidence behind the answer.
 
 ![Command Center](docs/screenshots/command-center.jpg)
 
+## Landing page
+
+Open `/landing.html` in the running app. Everything on it moves and can be tried out.
+
+![DataSentinel landing page](docs/screenshots/landing-page.webp)
+
+<details>
+<summary>On a phone</summary>
+
+<img src="docs/screenshots/landing-page-phone.webp" alt="DataSentinel landing page on a phone" width="300">
+
+</details>
+
 ## Why I built it
 
 Models rarely fail because the code broke. They fail because a column changed its unit, a join put values on the wrong rows, or a new category

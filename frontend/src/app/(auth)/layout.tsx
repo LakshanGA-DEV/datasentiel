@@ -12,6 +12,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
       <div className="relative mx-auto w-full max-w-[440px] px-6 py-10">
         <div className="mb-8 flex items-center gap-3"><Mark size={42} /><span className="text-[23px] font-bold tracking-tight">DataSentinel</span></div>
         {children}
+        <p className="mt-6 text-sm text-soft"><a href="/landing.html" className="underline underline-offset-4 hover:text-ink">What DataSentinel does</a></p>
       </div>
     </main>
   );
