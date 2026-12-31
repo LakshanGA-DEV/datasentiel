@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, joinedload, undefer
 
 from datasentinel_engine import ENGINE_VERSION
 from datasentinel_engine.contracts import Contract as ContractBody
+from datasentinel_engine.contracts import rows_breaking
 from datasentinel_engine.gate import GatePolicy
 from datasentinel_engine.ingestion.service import IngestResult
 from datasentinel_engine.pipeline import AnalysisConfig, AnalysisResult, run_analysis
@@ -239,6 +240,22 @@ def cancel(session: Session, caller: Caller, analysis: Analysis) -> None:
     audit(session, caller, "analysis.cancelled", "analysis", analysis.id, f"Cancelled analysis {analysis.id}.")
 
 
+def _trusted(version: DatasetVersion, reference: DatasetVersion | None) -> DatasetVersion | None:
+    """The version whose rows count as right. The baseline has no reference, so it is compared with itself."""
+    return reference or (version if version.dataset.baseline_version_id == version.id else None)
+
+
+def rule_rows(a: Analysis, rule_id: str) -> list[int]:
+    """Evaluate one rule again on the stored file, which never changes, to name all of its rows."""
+    body = ContractBody.model_validate(a.contract_version.body) if a.contract_version else None
+    rule = next((r for r in body.rules if r.id == rule_id), None) if body else None
+    if rule is None:
+        raise not_found("Rule")
+    trusted = _trusted(a.version, a.reference)
+    rows = rows_breaking(open_table(a.version), rule, a.as_of, open_table(trusted) if trusted else None)
+    return [int(row) for row in rows]
+
+
 def report_context(a: Analysis) -> ReportContext:
     def name(v: DatasetVersion | None) -> str | None:
         return f"{v.dataset.name} v{v.number} ({v.sha256[:12]})" if v else None
@@ -278,6 +295,7 @@ def execute(session: Session, analysis_id: uuid.UUID) -> None:
         reference=load(reference) if reference else None,
         policy=GatePolicy.model_validate(a.policy_version.body) if a.policy_version else None,
         profile=DatasetProfile.model_validate(version.profile) if version.profile else None,
+        trusted=load(trusted) if (trusted := _trusted(version, reference)) else None,
         on_stage=on_stage,
     )
     outdated = (version.profile or {}).get("version", 1) != PROFILE_VERSION

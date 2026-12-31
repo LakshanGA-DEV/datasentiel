@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import codecs
 import csv
+import hashlib
 import io
 import tempfile
 from collections import Counter
@@ -54,6 +55,9 @@ class IngestOptions(Model):
     encoding: str = "utf-8"
     delimiter: str | None = Field(default=None, description="Detected when omitted.")
     type_threshold: float = Field(default=0.95, ge=0.5, le=1.0)
+    #: CSV columns that are kept exactly as they are written. Only an empty cell is missing there, so `None`, `007`,
+    #: `True` and `1.0` stay what they are. Meant for labels. Names that the file does not have are ignored.
+    text_columns: list[str] = Field(default_factory=list, max_length=1_000)
 
 
 class IngestIssue(Model):
@@ -173,7 +177,11 @@ def reading_key(source: Path, filename: str, options: IngestOptions) -> str:
             delimiter = _read_header(source, "utf-8-sig" if encoding == "utf-8" else encoding, None)[1]
         except (IngestionError, csv.Error, UnicodeError, LookupError):
             delimiter = ""  # Ingestion will explain what is wrong with the file.
-    return f"{encoding}|{delimiter}"
+    key = f"{encoding}|{delimiter}"
+    if options.text_columns:
+        names = "\0".join(sorted(set(options.text_columns)))
+        key += f"|text:{hashlib.sha256(names.encode()).hexdigest()[:12]}"
+    return key
 
 
 def _unique_names(header: list[str]) -> tuple[list[str], list[IngestIssue], dict[str, str]]:
@@ -336,10 +344,21 @@ def _write_typed_copy(
 ) -> list[ColumnSchema]:
     source = pq.ParquetFile(text_path)
     columns: list[ColumnSchema] = []
+    verbatim = set(options.text_columns)
+
+    def read(array: pa.ChunkedArray, name: str) -> pa.ChunkedArray:
+        if name in verbatim:
+            return pc.if_else(pc.equal(pc.utf8_trim_whitespace(array), ""), pa.scalar(None, pa.string()), array)
+        return inference.normalise_nulls(array)
+
     for name in names:
-        array = inference.normalise_nulls(source.read(columns=[name]).column(0))
-        kind, invalid = inference.infer_type(array, options.type_threshold)
-        if invalid:
+        array = read(source.read(columns=[name]).column(0), name)
+        kind, invalid = (
+            (LogicalType.STRING, 0) if name in verbatim else inference.infer_type(array, options.type_threshold)
+        )
+        if name in verbatim:
+            pass  # Whoever asked for the text knows that it may look like numbers.
+        elif invalid:
             issues.append(
                 IngestIssue(
                     code="unparseable_values",
@@ -380,7 +399,7 @@ def _write_typed_copy(
             table = source.read_row_group(group)
             arrays = []
             for column in columns:
-                array = inference.normalise_nulls(table.column(column.name))
+                array = read(table.column(column.name), column.name)
                 if not column.invalid_count:
                     array = inference.convert(array, column.logical_type)
                 arrays.append(array.cast(target(column)))

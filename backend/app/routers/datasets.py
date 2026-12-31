@@ -43,10 +43,21 @@ Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0)]
 
 
-def _upload(file: UploadFile, encoding: str, delimiter: str | None, source: str, note: str) -> datasets.Upload:
+TextColumns = Annotated[
+    list[str],
+    Form(max_length=1_000, description="CSV columns to keep exactly as written, such as labels. Only an empty cell is missing."),
+]  # fmt: skip
+
+
+def _upload(
+    file: UploadFile, encoding: str, delimiter: str | None, text_columns: list[str], source: str, note: str
+) -> datasets.Upload:
     return datasets.Upload(
         stream=file.file, filename=file.filename or "", source=source, note=note,
-        options=IngestOptions(encoding=encoding, delimiter={"tab": "\t", "": None}.get(delimiter or "", delimiter)),
+        options=IngestOptions(
+            encoding=encoding, delimiter={"tab": "\t", "": None}.get(delimiter or "", delimiter),
+            text_columns=[name.strip() for name in text_columns if name.strip()],
+        ),
     )  # fmt: skip
 
 
@@ -118,11 +129,12 @@ def upload_dataset(
     note: Annotated[str, Form(max_length=2000)] = "",
     encoding: Annotated[str, Form(max_length=20)] = "utf-8",
     delimiter: Annotated[str | None, Form(max_length=3)] = None,
+    text_columns: TextColumns = [],  # noqa: B006  (FastAPI copies it)
 ) -> UploadOut:
     """Create a dataset from its first file. Profiling starts by itself."""
     limit_rate(f"upload:{caller.user.id}", get_settings().uploads_per_minute)
     dataset, version = datasets.create_dataset(
-        session, caller, _upload(file, encoding, delimiter, source, note),
+        session, caller, _upload(file, encoding, delimiter, text_columns, source, note),
         name=name.strip() or Path(file.filename or "dataset").stem[:120] or "dataset",
         description=description, project=project.strip() or "default", target=target_column or None,
     )  # fmt: skip
@@ -220,6 +232,7 @@ def upload_version(
     note: Annotated[str, Form(max_length=2000)] = "",
     encoding: Annotated[str, Form(max_length=20)] = "utf-8",
     delimiter: Annotated[str | None, Form(max_length=3)] = None,
+    text_columns: TextColumns = [],  # noqa: B006  (FastAPI copies it)
 ) -> UploadOut:
     """Add a version. The same file content is never stored twice."""
     limit_rate(f"upload:{caller.user.id}", get_settings().uploads_per_minute)
@@ -227,7 +240,7 @@ def upload_version(
     if dataset.archived_at:
         raise conflict("The dataset is archived.")
     version, duplicate = datasets.add_version(
-        session, caller, dataset, _upload(file, encoding, delimiter, source, note), parent_version_id
+        session, caller, dataset, _upload(file, encoding, delimiter, text_columns, source, note), parent_version_id
     )
     return _finish_upload(session, caller, dataset, version, duplicate)
 

@@ -27,6 +27,7 @@ export type FeatureDrift = S["FeatureDrift"];
 export type DriftClass = S["DriftClass"];
 export type DriftConfig = S["DriftConfig"];
 export type Anomalies = S["AnomalyResult"];
+export type LabelCheck = S["LabelCheck"];
 export type RuleResult = S["RuleResult"];
 export type Finding = S["Finding"];
 export type Explanation = S["Explanation"];

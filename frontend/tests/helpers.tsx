@@ -35,7 +35,7 @@ export const analysis = (changes: Partial<AnalysisSummary> = {}): AnalysisSummar
 
 const dimension = (name: string, score: number | null) => ({ name, score, weight: 0.2, effective_weight: score === null ? 0 : 0.25, contribution: (score ?? 0) * 0.25, formula: "f", details: [`About ${name}.`] });
 export const scores: QualityScore = {
-  overall: 91.24, coverage: 0.85, critical_violations: 1, warning: "1 critical contract violation exist regardless of this score.",
+  overall: 91.24, coverage: 0.85, critical_violations: 1, warning: "1 critical contract violation exists regardless of this score.",
   dimensions: [dimension("completeness", 99), dimension("schema_compliance", 80), dimension("statistical_stability", null)],
 };
 

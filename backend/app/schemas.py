@@ -409,6 +409,18 @@ class AnalysisOut(AnalysisSummary):
 # ---- lineage, overview and the rest
 
 
+class RuleRowsOut(BaseModel):
+    """Every row that breaks one contract rule. The result itself keeps only the first few."""
+
+    analysis_id: uuid.UUID
+    rule_id: str
+    #: 1 is the first data row.
+    rows: list[int]
+    total: int
+    limit: int
+    offset: int
+
+
 class LinkIn(In):
     kind: Literal["source", "transformation", "experiment", "model"]
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]

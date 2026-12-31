@@ -13,6 +13,7 @@ import pytest
 
 from datasentinel_engine.errors import IngestionError, LimitExceededError
 from datasentinel_engine.ingestion import IngestLimits, IngestOptions, ingest_file
+from datasentinel_engine.ingestion.service import reading_key
 from datasentinel_engine.schema import compare_schemas, schema_fingerprint
 from datasentinel_engine.types import LogicalType
 
@@ -219,3 +220,26 @@ def test_schema_comparison(make):
     }  # fmt: skip
     assert compare_schemas(before, before) == []
     assert compare_schemas(before, before[::-1])[0].kind == "reordered"
+
+
+def test_a_column_can_be_kept_as_it_is_written(make):
+    text = "id,label,other\n1,None,None\n2,NA,007\n3, 1.0 ,2\n4,  ,3\n5,True,4\n"
+    plain, kept = make(text), make(text, options=IngestOptions(text_columns=["label", "not there"]))
+    assert plain.table.load("label").missing.tolist() == [True, True, False, True, False]
+    column = kept.table.load("label")
+    assert column.arrow.to_pylist() == ["None", "NA", " 1.0 ", None, "True"]
+    assert column.logical_type is LogicalType.STRING
+    assert not [i for i in kept.ingest.issues if i.column == "label"]
+    # Everything else is read as before.
+    assert kept.table.load("other").arrow.to_pylist() == plain.table.load("other").arrow.to_pylist()
+
+
+def test_reading_a_column_as_text_is_another_reading(tmp_path):
+    file = tmp_path / "a.csv"
+    file.write_text("a,b\n1,2\n")
+    keys = [
+        reading_key(file, "a.csv", IngestOptions(text_columns=c))
+        for c in ([], ["a"], ["b"], ["a", "b"], ["b", "a", "a"])
+    ]
+    assert (len(set(keys)), keys[3]) == (4, keys[4])
+    assert max(map(len, keys)) <= 40

@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { DimensionBars, QualityGauge } from "@/components/charts";
 import { Explanations, Findings, KIND_LABEL, ReportDownloads, RuleResults, RunningPanel, Workflow } from "@/components/features/analysis";
 import { AnomalyWorkspace } from "@/components/features/anomalies";
+import { LabelWorkspace } from "@/components/features/labels";
 import { DriftWorkspace } from "@/components/features/drift";
 import { CopyButton } from "@/components/ui/code";
 import { ErrorState, Facts, GlassPanel, LoadingState, PageHeader, StatusIndicator, TabPanel, Tabs } from "@/components/ui";
@@ -22,12 +23,13 @@ export default function ReportPage() {
   if (!a) return <><PageHeader title={heading} description={KIND_LABEL[summary.kind]} back={back} /><RunningPanel analysis={summary} /></>;
   const r = a.result;
   if (!r) return <><PageHeader title={heading} description="Profiling run" back={back} /><GlassPanel><p>This run only computed the profile. <Link className="text-gold underline" href={`/profiling?dataset=${a.dataset.dataset_id}&version=${a.dataset.version_id}`}>Open the profile</Link></p></GlassPanel></>;
-  const { decision, scores, validation, drift, anomalies } = r;
+  const { decision, scores, validation, drift, anomalies, labels } = r;
   const tabs = [
     { value: "summary", label: "Summary" },
     ...(validation ? [{ value: "contract", label: `Contract (${validation.failed} failed)` }] : []),
     ...(drift ? [{ value: "drift", label: `Drift (${drift.significant_features.length + drift.potential_features.length})` }] : []),
     ...(anomalies ? [{ value: "anomalies", label: `Anomalies (${integer(anomalies.anomalous_rows)})` }] : []),
+    ...(labels ? [{ value: "labels", label: labels.reliability === "none" ? "Labels" : `Labels (${integer(labels.suspects)})` }] : []),
     { value: "provenance", label: "Provenance" },
   ];
   return (
@@ -63,6 +65,7 @@ export default function ReportPage() {
         {validation && <TabPanel value="contract"><GlassPanel title={`${a.contract?.name} v${a.contract?.number}`}><RuleResults results={validation.results} /></GlassPanel></TabPanel>}
         {drift && <TabPanel value="drift"><DriftWorkspace drift={drift} analysis={a} explanations={r.explanations} /></TabPanel>}
         {anomalies && <TabPanel value="anomalies"><AnomalyWorkspace anomalies={anomalies} datasetId={a.dataset.dataset_id} /></TabPanel>}
+        {labels && <TabPanel value="labels"><LabelWorkspace labels={labels} /></TabPanel>}
         <TabPanel value="provenance">
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <GlassPanel title="What this decision rests on">

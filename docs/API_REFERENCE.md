@@ -213,6 +213,7 @@ Create a dataset from its first file. Profiling starts by itself.
 | `note` | string |  |  |
 | `encoding` | string |  |  |
 | `delimiter` | string or null |  |  |
+| `text_columns` | list of string |  | CSV columns to keep exactly as written, such as labels. Only an empty cell is missing. |
 
 Returns `201`: UploadOut.
 
@@ -326,6 +327,7 @@ Add a version. The same file content is never stored twice.
 | `note` | string |  |  |
 | `encoding` | string |  |  |
 | `delimiter` | string or null |  |  |
+| `text_columns` | list of string |  | CSV columns to keep exactly as written, such as labels. Only an empty cell is missing. |
 
 Returns `201`: UploadOut.
 
@@ -704,6 +706,19 @@ Get Decision
 | `analysis_id` | uuid | yes | in path.  |
 
 Returns `200`: DecisionOut.
+
+### `GET /analyses/{analysis_id}/rules/{rule_id}/rows`
+
+All row numbers that break a rule, so that one bad record can be found again.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `analysis_id` | uuid | yes | in path.  |
+| `rule_id` | string | yes | in path.  |
+| `limit` | integer |  | in query.  |
+| `offset` | integer |  | in query.  |
+
+Returns `200`: RuleRowsOut.
 
 ### `GET /analyses/{analysis_id}/report`
 

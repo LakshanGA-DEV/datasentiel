@@ -19,6 +19,7 @@ const CONDITIONS: { key: keyof GatePolicy; label: string; help: string }[] = [
   { key: "relationship_drift", label: "Broken relations", help: "Two columns no longer go together as in the reference." },
   { key: "suspicious_values", label: "Placeholders and infinite values", help: "Fillers such as -999 or “?” stored as data." },
   { key: "possible_leakage", label: "Possible label leakage", help: "One column predicts the label almost perfectly." },
+  { key: "suspect_labels", label: "Labels that are probably wrong", help: "Only when the label check ran and its test on this data was good." },
   { key: "schema_change", label: "Schema change", help: "Columns were added, removed or changed type." },
   { key: "insufficient_evidence", label: "Too little data to judge", help: "Not the same as “no drift”." },
   { key: "no_contract", label: "No contract applied", help: "Validity is then largely unverified." },
@@ -53,7 +54,7 @@ function PolicyEditor({ policy }: { policy: Policy }) {
   const number = (label: string, value: number | null | undefined, change: (v: number | null) => void, props: object = {}, help?: string) => (
     <Field label={label} help={help}>{(p) => <input {...p} type="number" className="field" disabled={!canEdit} value={value ?? ""} onChange={(e) => change(e.target.value === "" ? null : Number(e.target.value))} {...props} />}</Field>
   );
-  const share = (label: string, key: "max_duplicate_fraction" | "max_anomalous_fraction") => number(label, +((body[key] ?? 0) * 100).toFixed(6), (v) => set({ [key]: (v ?? 0) / 100 }), { min: 0, max: 100, step: "any" });
+  const share = (label: string, key: "max_duplicate_fraction" | "max_anomalous_fraction" | "max_suspect_label_fraction") => number(label, +((body[key] ?? 0) * 100).toFixed(6), (v) => set({ [key]: (v ?? 0) / 100 }), { min: 0, max: 100, step: "any" });
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
       <div className="grid grid-cols-1 gap-5 2xl:grid-cols-2">
@@ -67,6 +68,7 @@ function PolicyEditor({ policy }: { policy: Policy }) {
             {number("Block above drifted share, %", body.max_significant_share == null ? null : +(body.max_significant_share * 100).toFixed(4), (v) => set({ max_significant_share: v === null ? null : v / 100 }), { min: 0, max: 100, step: "any", placeholder: "Off" }, "Empty: not used.")}
             {share("Duplicate rows allowed, %", "max_duplicate_fraction")}
             {share("Unusual rows allowed, %", "max_anomalous_fraction")}
+            {share("Suspect labels allowed, %", "max_suspect_label_fraction")}
           </div>
         </GlassPanel>
         <GlassPanel title="Conditions" hint="Drift is not a failure by itself. You decide what it means for a release." className="2xl:col-span-2">

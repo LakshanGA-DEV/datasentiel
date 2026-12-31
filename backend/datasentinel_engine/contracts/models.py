@@ -131,6 +131,24 @@ class Expression(_RuleBase):
         return value
 
 
+class MatchesReference(_RuleBase):
+    """Rows keep the values they had in the reference version, found again by their key."""
+
+    type: Literal["matches_reference"] = "matches_reference"
+    key: list[str] = Field(min_length=1, max_length=20)
+    columns: list[str] = Field(min_length=1, max_length=1_000)
+    #: Share of compared rows allowed to differ.
+    tolerance: float = Field(default=0.0, ge=0.0, le=1.0)
+    allow_new_rows: bool = True
+    allow_missing_rows: bool = True
+
+    @model_validator(mode="after")
+    def _apart(self) -> Self:
+        if both := set(self.key) & set(self.columns):
+            raise ValueError(f"'{sorted(both)[0]}' cannot be both a key and a compared column.")
+        return self
+
+
 Rule = Annotated[
     RequiredColumn
     | ColumnType
@@ -143,7 +161,8 @@ Rule = Annotated[
     | RowCount
     | Freshness
     | NoExtraColumns
-    | Expression,
+    | Expression
+    | MatchesReference,
     Field(discriminator="type"),
 ]
 

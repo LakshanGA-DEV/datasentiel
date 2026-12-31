@@ -143,6 +143,7 @@ export default function UploadPage() {
       const value = fields.get(key);
       if (typeof value === "string" && value) form.set(key, value);
     }
+    for (const column of String(fields.get("text_columns") ?? "").split(",")) if (column.trim()) form.append("text_columns", column.trim());
     form.set("file", file);
     abort.current = new AbortController();
     setProblem(null);
@@ -199,6 +200,7 @@ export default function UploadPage() {
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Encoding">{(p) => <select {...p} name="encoding" className="field" defaultValue="utf-8"><option value="utf-8">UTF-8</option><option value="latin-1">Latin-1</option><option value="cp1252">Windows-1252</option><option value="utf-16">UTF-16</option></select>}</Field>
                 <Field label="Delimiter">{(p) => <select {...p} name="delimiter" className="field" defaultValue=""><option value="">Detect</option><option value=",">Comma</option><option value=";">Semicolon</option><option value="tab">Tab</option><option value="|">Pipe</option></select>}</Field>
+                <div className="col-span-2"><Field label="Keep as text" help="Columns to read exactly as written, separated by commas. For labels such as None, 007 or 1.0.">{(p) => <input {...p} name="text_columns" className="field" autoComplete="off" />}</Field></div>
               </div>
             )}
             <button className="btn btn-primary w-full" disabled={!file || busy}><UploadCloud size={17} /> {busy ? "Uploading" : "Upload and profile"}</button>

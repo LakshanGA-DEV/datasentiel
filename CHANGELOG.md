@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Rule `matches_reference`.** Compares every row with the same row in the reference version. Finds changed labels and values that are allowed but not
+  what they were.
+- **Label check.** On request, looks for labels that the other columns speak against, tests itself on the same data first, and says how far its answer
+  can be trusted. The policy decides what suspect labels mean; the default is a warning. See [LABEL_CHECK.md](docs/LABEL_CHECK.md).
+- **All rows that break a rule**, page by page: `GET /analyses/{id}/rules/{rule_id}/rows`, `client.analyses.rows()` in the SDK.
+- **Columns kept as text.** `text_columns` in the API, `--text-column` on the command line and *Keep as text* on the upload page keep a CSV column exactly as
+  written. `None`, `007` and `1.0` stay what they are.
+- Fixed: `allowed_values` refused every row when the contract said `True`, `1.0`, `+1` or a date in the spelling of the file.
+- The label check names up to 5,000 rows (was 1,000).
 - A landing page at `/landing.html`, linked from the sign-in page.
 
 ## 1.1.0 – 29 December 2026

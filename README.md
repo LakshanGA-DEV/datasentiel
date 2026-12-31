@@ -37,8 +37,11 @@ release when it should. It says what it found, how sure it is and where to start
 - **Profiles** every column: types, gaps, distributions, outliers, spelling variants, duplicates, class balance, hints about personal data.
 - **Finds placeholders.** −1, −999, 99999, `?` or 1900-01-01 look like data and mean "missing". They are recognised by habit and position.
 - **Finds columns that give the label away**, by letting each one predict it alone on rows it has not seen.
-- **Validates against data contracts** with twelve kinds of rules, versioned, editable in the browser or as YAML in your repository. One click
+- **Validates against data contracts** with thirteen kinds of rules, versioned, editable in the browser or as YAML in your repository. One click
   turns a finding into a rule.
+- **Compares row by row with a version you trust**, so that a label that moved to another row is found although every value is allowed.
+- **Finds labels that are probably wrong**, on request, and tests itself on your data first to say [how far to trust the answer](docs/LABEL_CHECK.md).
+- **Keeps labels as they are written** when you ask for it: a label `None`, `007` or `1.0` stays text. Allowed values are compared by meaning, so `1.0` and `1` agree.
 - **Detects drift** with PSI, Kolmogorov-Smirnov, Wasserstein, Jensen-Shannon and chi-square. A feature drifts only when the change is
   statistically detectable after correction for many columns *and* large enough to matter.
 - **Finds broken relations.** After a wrong join every column looks unchanged. DataSentinel also compares how pairs of columns go together.
@@ -98,7 +101,7 @@ Each result separates what is detectable from what is large enough to matter.
 | ![Start an analysis](docs/screenshots/new-analysis.jpg) **Start an analysis** | ![Drift, feature by feature](docs/screenshots/drift.jpg) **Drift, feature by feature** |
 | ![A new category took 23% of the rows](docs/screenshots/drift-categories.jpg) **A new category took 23% of the rows** | ![Every column looks fine, but two relations are broken](docs/screenshots/broken-relations.jpg) **Every column looks fine, but two relations are broken** |
 | ![All thresholds can be changed](docs/screenshots/drift-settings.jpg) **All thresholds can be changed** | ![Unusual rows, and why each one is unusual](docs/screenshots/anomalies.jpg) **Unusual rows, and why each one is unusual** |
-| ![Five methods with adjustable limits](docs/screenshots/anomaly-methods.jpg) **Five methods with adjustable limits** |  |
+| ![Five methods with adjustable limits](docs/screenshots/anomaly-methods.jpg) **Five methods with adjustable limits** | ![Labels that are probably wrong, and how far to trust that](docs/screenshots/label-check.jpg) **Labels that are probably wrong, and how far to trust that** |
 
 ### 5. Decide
 
@@ -109,6 +112,7 @@ The policy turns the evidence into a decision. The report says what to do first.
 | ![Pass](docs/screenshots/report-pass.jpg) **Pass** | ![Warning, with explanations and next steps](docs/screenshots/report-warning.jpg) **Warning, with explanations and next steps** |
 | ![Block](docs/screenshots/report-block.jpg) **Block** | ![Every failed rule with rows and advice](docs/screenshots/contract-results.jpg) **Every failed rule with rows and advice** |
 | ![What the decision rests on: file, contract, policy and settings](docs/screenshots/provenance.jpg) **What the decision rests on: file, contract, policy and settings** | ![The report as HTML, Markdown or JSON](docs/screenshots/report-html.jpg) **The report as HTML, Markdown or JSON** |
+| ![One changed label among 1,461 rows is found and blocked](docs/screenshots/trusted-rows.jpg) **One changed label among 1,461 rows is found and blocked** | ![Columns that are kept exactly as written](docs/screenshots/keep-as-text.jpg) **Columns that are kept exactly as written** |
 | ![You decide what blocks and what only warns](docs/screenshots/policies.jpg) **You decide what blocks and what only warns** | ![All decisions so far](docs/screenshots/reports.jpg) **All decisions so far** |
 
 ### 6. Repair and clean up
@@ -246,6 +250,7 @@ Speed of a complete analysis with 13 columns on two cores: 10,000 rows: 0.8 s, 2
 ```bash
 python -m benchmarks.detection --quick     # one minute; without --quick about 50
 python -m benchmarks.real_data --quick     # downloads about 60 MB once
+python -m benchmarks.labels --quick        # four of the 19 datasets of the label check
 python -m benchmarks.performance --quick
 ```
 
@@ -272,6 +277,11 @@ statistics are compared with SciPy and with published examples, and every page i
 
 The full list is in [Known limitations](docs/KNOWN_LIMITATIONS.md).
 
+## Part of a workflow
+
+[DataTrail](https://github.com/LakshanGA-DEV/Datatrail) uses DataSentinel as the gate between finding a dataset and testing an agent on it, and traces failures back
+to the exact row and version.
+
 ## Roadmap
 
 Not built yet, in the order I plan to look at them:
@@ -292,7 +302,7 @@ What changed in each release: [Changelog](CHANGELOG.md).
 | [API reference](docs/API_REFERENCE.md) | [System architecture](docs/SYSTEM_ARCHITECTURE.md) | [Developer guide](docs/DEVELOPER_GUIDE.md) | [Benchmark methodology](docs/BENCHMARK_METHODOLOGY.md) |
 | [Quality scoring and gate](docs/QUALITY_SCORING.md) | [Database schema](docs/DATABASE_SCHEMA.md) | [Security review](docs/SECURITY_REVIEW.md) | [Performance report](docs/PERFORMANCE_REPORT.md) |
 | [Drift detection](docs/DRIFT_DETECTION.md) | [Statistical methodology](docs/STATISTICAL_METHODOLOGY.md) | [Testing strategy](docs/TESTING_STRATEGY.md) | [Release readiness](docs/RELEASE_READINESS.md) |
-| [Anomaly detection](docs/ANOMALY_DETECTION.md) | [Architectural decisions](docs/ARCHITECTURAL_DECISIONS.md) | [Known limitations](docs/KNOWN_LIMITATIONS.md) | [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md) |
+| [Anomaly detection](docs/ANOMALY_DETECTION.md), [label check](docs/LABEL_CHECK.md) | [Architectural decisions](docs/ARCHITECTURAL_DECISIONS.md) | [Known limitations](docs/KNOWN_LIMITATIONS.md) | [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md) |
 
 ## Licence
 

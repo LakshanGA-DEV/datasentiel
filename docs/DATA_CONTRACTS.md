@@ -35,10 +35,18 @@ Every rule has an `id`, a `type` and a `severity` (`critical`, `high`, `medium`,
 | `freshness` | `column`, `max_age_hours` | the newest date is older |
 | `no_extra_columns` | `columns` | a column is not in the list |
 | `expression` | `expression`, `tolerance` | the expression is false for a row |
+| `matches_reference` | `key`, `columns`, `tolerance`, `allow_new_rows`, `allow_missing_rows` | a row differs from the same row in the reference version, or rows are missing or new |
 
 `tolerance` is the share of rows that may break the rule, 0 by default. Missing values do not break value rules; use `null_limit` for them.
 
 A rule about a column that does not exist **fails**. It is never skipped.
+
+`matches_reference` finds what no other rule can: a value that is allowed, has the right type and is still not the one that was there before,
+such as a label that moved to another row. Rows are matched by `key`, which must be unique on both sides. Without `columns` every shared column
+is compared. `2` and `2.0` are the same, and so are `2026/01/02` and `2026-01-02`. When no row matches at all, the rule fails. Without a
+reference it fails too, except for the version that is itself the reference.
+
+An analysis shows the first rows that break a rule. `GET /analyses/{id}/rules/{rule_id}/rows` returns all of them, page by page.
 
 ## Expressions
 

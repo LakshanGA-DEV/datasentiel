@@ -31,6 +31,7 @@ export const RULE_GROUPS: { name: string; types: { type: RuleType; label: string
       { type: "primary_key", label: "Primary key", help: "The columns together identify each row and are never missing." },
       { type: "freshness", label: "Freshness", help: "The newest timestamp must be recent enough." },
       { type: "expression", label: "Row expression", help: "A condition every row must meet, such as end_date >= start_date." },
+      { type: "matches_reference", label: "Matches the trusted version", help: "Each row, found again by its key, keeps the values it had in the reference version. Finds a single swapped label." },
     ],
   },
 ];
@@ -55,6 +56,7 @@ export function newRule(type: RuleType, taken: string[], column = ""): Rule {
     primary_key: { columns: [] },
     freshness: { column, max_age_hours: 24 },
     expression: { expression: "", tolerance: 0 },
+    matches_reference: { key: [], columns: column ? [column] : [], tolerance: 0, allow_new_rows: true, allow_missing_rows: true },
   };
   return { ...common, type, ...byType[type] } as Rule;
 }
@@ -75,5 +77,6 @@ export function describeRule(r: Rule): string {
     case "primary_key": return `${r.columns.join(" + ") || "?"} identifies each row`;
     case "freshness": return `${r.column || "?"} is at most ${r.max_age_hours} hours old`;
     case "expression": return r.expression || "?";
+    case "matches_reference": return `${r.key.join(" + ") || "?"} keeps its trusted ${r.columns.slice(0, 4).join(", ") || "?"}${r.columns.length > 4 ? ` and ${r.columns.length - 4} more` : ""}`;
   }
 }

@@ -72,6 +72,7 @@ function AnalysisForm({ datasetId, versionId, kind: initialKind, onStarted }: { 
   const [reference, setReference] = useState<[string | null, string | null]>([null, null]);
   const [contract, setContract] = useState("");
   const [policy, setPolicy] = useState("");
+  const [labels, setLabels] = useState(false);
   const datasets = useDatasets();
   const contracts = useContracts();
   const policies = usePolicies();
@@ -87,7 +88,7 @@ function AnalysisForm({ datasetId, versionId, kind: initialKind, onStarted }: { 
   return (
     <form className="space-y-4" onSubmit={(e) => {
       e.preventDefault();
-      start.mutate({ kind, dataset_version_id: current[1], reference_version_id: usesReference ? reference[1] : null, contract: usesContract ? contract || null : null, policy: policy || null });
+      start.mutate({ kind, dataset_version_id: current[1], reference_version_id: usesReference ? reference[1] : null, contract: usesContract ? contract || null : null, policy: policy || null, ...(kind === "full" && labels ? { config: { target_column: dataset?.target_column ?? null, check_labels: true } } : {}) } as never);
     }}>
       <Field label="Type" help={KINDS.find((k) => k.value === kind)?.help}>
         {(p) => <select {...p} className="field" value={kind} onChange={(e) => setKind(e.target.value as AnalysisKind)}>{KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>}
@@ -102,6 +103,12 @@ function AnalysisForm({ datasetId, versionId, kind: initialKind, onStarted }: { 
       <Field label="Policy">
         {(p) => <select {...p} className="field" value={policy} onChange={(e) => setPolicy(e.target.value)}><option value="">{ownPolicy ? `Default: ${ownPolicy}` : "Default"}</option>{policies.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
       </Field>
+      {kind === "full" && (
+        <label className="flex items-start gap-3">
+          <input type="checkbox" className="mt-1.5" checked={labels && !!dataset?.target_column} disabled={!dataset?.target_column} onChange={(e) => setLabels(e.target.checked)} />
+          <span><span className="font-medium">Look for wrong labels</span><span className="block text-[13.5px] text-soft">{dataset && !dataset.target_column ? "This dataset has no label column. You can name one in its release settings." : "Trains models on the other columns and lists rows whose label they contradict. Takes seconds to a few minutes."}</span></span>
+        </label>
+      )}
       {start.error && <InlineError message={start.error.message} />}
       <div className="flex justify-end pt-1">
         <button className="btn btn-primary" disabled={!current[1] || start.isPending}><Play size={16} /> {start.isPending ? "Starting" : "Start analysis"}</button>
@@ -121,7 +128,9 @@ const STEPS: { key: string; title: string; detail: string; icon: LucideIcon }[] 
   { key: "gate", title: "Quality gate", detail: "Pass, warn, block", icon: Layers3 },
   { key: "report", title: "Generate report", detail: "Evidence", icon: FileText },
 ];
-const ORDER = ["upload", "profile", "validate", "drift", "anomalies", "gate", "report"];
+const ORDER = ["upload", "profile", "validate", "drift", "anomalies", "labels", "gate", "report"];
+/** Stages without a step of their own. The gate is what follows them. */
+const BEFORE_GATE = ["anomalies", "labels"];
 
 /** Where an analysis stands, from its status and current stage only. */
 export function stepStates(a: AnalysisSummary | null | undefined): Record<string, StepState> {
@@ -136,11 +145,10 @@ export function stepStates(a: AnalysisSummary | null | undefined): Record<string
       const mine = ORDER.indexOf(key);
       if (a.status === "failed" || a.status === "cancelled") {
         // It stopped at the stage it reached. Without a stage it never started.
-        const stopped = a.stage === "anomalies" ? ORDER.indexOf("gate") : Math.max(at, 1);
+        const stopped = BEFORE_GATE.includes(a.stage ?? "") ? ORDER.indexOf("gate") : Math.max(at, 1);
         return [key, mine < stopped ? "completed" : mine === stopped ? "failed" : "pending"];
       }
-      // Anomaly detection has no step of its own; the gate is what follows it.
-      if (a.stage === "anomalies" && key === "gate") return [key, "running"];
+      if (BEFORE_GATE.includes(a.stage ?? "") && key === "gate") return [key, "running"];
       return [key, mine < at ? "completed" : mine === at ? "running" : "pending"];
     }),
   );
