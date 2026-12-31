@@ -282,6 +282,11 @@ describe("label check", () => {
     await userEvent.selectOptions(screen.getByLabelText("Label"), "bee");
     expect(screen.queryByText("97.0%")).toBeNull();
   });
+  it("does not call the labels right when it names none", () => {
+    show(<LabelWorkspace labels={{ ...labels, self_test: { planted: 92, found: 0.087, precision: 0.6154 }, suspects: 0, listed: [] }} />);
+    expect(screen.getByText(/does not prove that every label is right/)).toBeVisible();
+    expect(screen.queryByText(/really have a wrong label/)).toBeNull();
+  });
   it("says that it has no answer instead of showing an empty list", () => {
     show(<LabelWorkspace labels={{ ...labels, reliability: "none", reason: "So it names nobody.", suspects: 0, listed: [] }} />);
     expect(screen.getByText("No answer")).toBeVisible();
