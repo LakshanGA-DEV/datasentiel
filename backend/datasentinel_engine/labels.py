@@ -29,6 +29,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
 
+from .ingestion.inference import infer_type
 from .ingestion.table import ColumnData, Table
 from .leakage import _codes
 from .relationships import eligible
@@ -49,7 +50,7 @@ PLANTED = 0.05
 #: Planted errors that the self-test must notice. Fewer say nothing, whatever their share.
 MIN_FOUND = 3
 #: Suspects that a result names. The count is always complete.
-MAX_LISTED = 1_000
+MAX_LISTED = 5_000
 #: Fitted. The last two correct for labels that are rare or common in this dataset.
 _BIAS = -4.987
 _WEIGHTS = {
@@ -227,7 +228,9 @@ def check_labels(table: Table, target_column: str | None) -> LabelCheck | None:
     common = [v for v in counts.index if counts[v] >= MIN_PER_CLASS]
     if len(common) < 2:
         return cannot(f"Fewer than two labels occur at least {MIN_PER_CLASS} times, so there is no pattern to learn.")
-    if len(common) > MAX_CLASSES or (target.logical_type is LogicalType.FLOAT and len(counts) > 20):
+    # A label that was kept as text may still be a measurement.
+    kind = infer_type(target.text)[0] if target.logical_type is LogicalType.STRING else target.logical_type
+    if len(common) > MAX_CLASSES or (kind is LogicalType.FLOAT and len(counts) > 20):
         return cannot("The label is a measurement or has too many different values. The check is for categories.")
     order = {value: i for i, value in enumerate(common)}
     codes = np.array([order.get(v, -1) for v in target.text.fill_null("").to_pylist()])

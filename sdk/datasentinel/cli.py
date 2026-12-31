@@ -25,6 +25,7 @@ from .client import DataSentinel
 from .errors import AnalysisFailed, DataSentinelError, WaitTimeout
 from .models import Decision, Version
 
+KEEP = "keep this CSV column exactly as written, such as a label None or 007; may be repeated"
 OK, BLOCKED, USAGE, WARNED, SERVER, FAILED = 0, 1, 2, 3, 4, 5
 _COLOURS = {"PASS": "32", "WARNING": "33", "BLOCK": "31"}
 
@@ -80,7 +81,7 @@ def _print_decision(decision: Decision) -> None:
 def upload(client: DataSentinel, args: argparse.Namespace) -> int:
     dataset = client.datasets.upload(
         args.file, args.name, project=args.project, target_column=args.target, source=args.source, note=args.note,
-        encoding=args.encoding, delimiter=args.delimiter,
+        encoding=args.encoding, delimiter=args.delimiter, text_columns=args.text_column,
     )  # fmt: skip
     version = dataset.uploaded_version
     assert version is not None
@@ -220,8 +221,9 @@ def gate(client: DataSentinel, args: argparse.Namespace) -> int:
     version_id = None
     if args.file:
         uploaded = client.datasets.upload(
-            args.file, dataset, source=args.source, note=args.note, encoding=args.encoding, delimiter=args.delimiter
-        )
+            args.file, dataset, source=args.source, note=args.note, encoding=args.encoding, delimiter=args.delimiter,
+            text_columns=args.text_column,
+        )  # fmt: skip
         assert uploaded.uploaded_version is not None
         dataset, version_id = uploaded.id, uploaded.uploaded_version.id
     else:
@@ -361,6 +363,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--note", default="")
     p.add_argument("--encoding", default="utf-8")
     p.add_argument("--delimiter", help="detected when omitted")
+    p.add_argument("--text-column", action="append", default=[], metavar="COLUMN", help=KEEP)
 
     p = add("datasets", datasets, "List datasets with their status.")
     p.add_argument("--search")
@@ -399,6 +402,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--note", default="")
     p.add_argument("--encoding", default="utf-8", help="of --file")
     p.add_argument("--delimiter", help="of --file; detected when omitted")
+    p.add_argument("--text-column", action="append", default=[], metavar="COLUMN", help="of --file; " + KEEP)
 
     p = add("clean", clean, "Write a pandas script that repairs what the profile found.", wait=True)
     p.add_argument("dataset", help="name or id")

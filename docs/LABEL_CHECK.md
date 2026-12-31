@@ -51,13 +51,27 @@ On **undamaged** data it named 80 of 25,185 labels (0.3%). All of them count as 
 The datasets used for tuning were harder on average. There, each scored with numbers fitted on the other 16, the reliable group reached 94% precision
 and 60% recall at 5%. Expect your data to lie somewhere between.
 
+## What else was tried
+
+Gradient boosting, a support vector machine, nearest neighbours, logistic regression, a small neural network and learning a second time without the suspects, on 41 public
+tables. The best mixture, forests with a support vector machine, was then fitted and compared on 57 tables, each judged with numbers from the others:
+
+| | F1, 5% swapped | F1, 2% swapped | Named on undamaged data |
+|---|--:|--:|--:|
+| Shipped | 0.663 | 0.624 | 0.49% |
+| With a support vector machine | 0.661 | 0.655 | 0.40% |
+
+These 57 tables include many small and hard ones, so the level is lower than in the table above. The gain did not justify a second kind of model.
+
 ## What it does not find
 
 **Systematic errors.** When a whole group of rows is called by the wrong name, that name is the pattern the models learn. The public Seattle
 weather table is a real case: its publisher later changed 391 of 1,461 labels, mostly foggy days into rainy ones. The check tests itself there, gets
 18%, and names nobody. An earlier version without that test named 66 rows, of which 8 were right.
 
-Such errors are found by a rule (`if precipitation > 0 then weather != 'sun'`) or by comparing with a version you trust (`matches_reference`), see
+A person finds them quickly, and [DataTrail](https://github.com/LakshanGA-DEV/Datatrail) then learns from the corrections and finds the rest.
+
+Such errors are also found by a rule (`if precipitation > 0 then weather != 'sun'`) or by comparing with a version you trust (`matches_reference`), see
 [DATA_CONTRACTS.md](DATA_CONTRACTS.md).
 
 **Numbers.** The check is for categories, not for measured values.

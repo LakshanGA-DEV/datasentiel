@@ -13,7 +13,7 @@ from __future__ import annotations
 import builtins
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -214,12 +214,14 @@ class Datasets(_Resource):
         note: str = "",
         encoding: str = "utf-8",
         delimiter: str | None = None,
+        text_columns: Sequence[str] = (),
     ) -> Dataset:
         """Upload a CSV or Parquet file.
 
         ``name`` defaults to the file name. When a dataset with that name
         exists, the file becomes its next version; pass ``new_version=False``
-        to get an error instead.
+        to get an error instead. ``text_columns`` of a CSV file are kept
+        exactly as written: ``None``, ``007`` or ``1.0`` stay text.
         """
         path = Path(path)
         if not path.is_file():
@@ -234,6 +236,8 @@ class Datasets(_Resource):
         form: dict[str, Any] = {"source": source, "note": note, "encoding": encoding}
         if delimiter:
             form["delimiter"] = "tab" if delimiter == "\t" else delimiter
+        if text_columns:
+            form["text_columns"] = list(text_columns)
         if dataset_id is None:
             form |= {"name": name, "description": description, "project": project}
             if target_column:

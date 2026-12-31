@@ -174,6 +174,15 @@ def test_a_file_can_be_read_again_with_other_options(api):
     assert api.upload(data, dataset=dataset)["version"]["id"] == wrong["version"]["id"]
 
 
+def test_a_label_column_is_kept_as_text(api):
+    data = b"id,label\n1,None\n2,1.0\n3,True\n4,\n"
+    first = api.upload(data)
+    kept = api.upload(data, dataset=first["dataset"]["id"], text_columns=["label", " "])
+    assert (kept["deduplicated"], kept["version"]["number"]) == (False, 2)
+    rows = api.ok("GET", f"/dataset-versions/{kept['version']['id']}/preview")["rows"]
+    assert [r["label"] for r in rows] == ["None", "1.0", "True", None]
+
+
 def test_migration_describes_stored_files_and_can_be_undone(api):
     version = api.upload(SMALL, delimiter=",")["version"]
     config = Config(str(BACKEND / "alembic.ini"), attributes={"configure_logger": False})

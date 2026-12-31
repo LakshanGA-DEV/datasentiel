@@ -213,6 +213,7 @@ Create a dataset from its first file. Profiling starts by itself.
 | `note` | string |  |  |
 | `encoding` | string |  |  |
 | `delimiter` | string or null |  |  |
+| `text_columns` | list of string |  | CSV columns to keep exactly as written, such as labels. Only an empty cell is missing. |
 
 Returns `201`: UploadOut.
 
@@ -326,6 +327,7 @@ Add a version. The same file content is never stored twice.
 | `note` | string |  |  |
 | `encoding` | string |  |  |
 | `delimiter` | string or null |  |  |
+| `text_columns` | list of string |  | CSV columns to keep exactly as written, such as labels. Only an empty cell is missing. |
 
 Returns `201`: UploadOut.
 

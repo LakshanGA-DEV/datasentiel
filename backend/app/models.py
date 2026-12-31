@@ -201,7 +201,7 @@ class DatasetVersion(Base):
     number: Mapped[int]
     parent_version_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("dataset_versions.id"))
     sha256: Mapped[str] = mapped_column(String(64), index=True)
-    #: Encoding and delimiter. The same bytes read another way are another version.
+    #: Encoding, delimiter and columns kept as text. The same bytes read another way are another version.
     reading_key: Mapped[str] = mapped_column(String(40))
     schema_fingerprint: Mapped[str] = mapped_column(String(64))
     filename: Mapped[str] = mapped_column(String(255))

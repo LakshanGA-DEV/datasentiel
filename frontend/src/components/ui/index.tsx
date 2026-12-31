@@ -122,7 +122,7 @@ export function MetricCard({ icon: Icon, label, value, note, tone = "violet", hr
     <>
       <Icon aria-hidden size={34} strokeWidth={1.5} className={cx("shrink-0", colour)} />
       <span className="min-w-0 flex-1">
-        <span className="flex items-center justify-between gap-2">
+        <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className="tabular text-[25px] font-semibold leading-none">{value}</span>
           {note && <span className="tabular whitespace-nowrap rounded-full bg-midnight/60 px-2 py-0.5 text-[12.5px] font-medium text-gold">{note}</span>}
         </span>

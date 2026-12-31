@@ -170,3 +170,22 @@ def test_suggested_contract_accepts_its_own_data(make):
     contract = suggest_contract(profile_table(d.table))
     assert evaluate_contract(d.table, contract, NOW).result.failed == 0
     assert Contract.model_validate_json(contract.model_dump_json()) == contract
+
+
+@pytest.mark.parametrize(
+    ("cells", "allowed", "wrong"),
+    [
+        (["True", "False", "TRUE"], ["True", "False"], []),
+        (["1.0", "2.0", "3.0"], ["1.0", "2.0"], [3]),
+        (["1e3", "+1", "-1"], ["1e3", "+1", "-1"], []),
+        (["1", "2", "2"], ["1.0"], [2, 3]),
+        (["2020-01-01", "2021-01-01", "2021-01-02"], ["2020-01-01", "2021-01-01T00:00:00Z"], [3]),
+        (["a", "A", "b"], ["a", "b"], [2]),
+    ],
+)
+def test_allowed_values_may_be_written_as_in_the_file(make, cells, allowed, wrong):
+    """The file says 1.0 and the stored column says 1. A contract with 1.0 used to refuse every row."""
+    table = make("id,label\n" + "\n".join(f"{i},{c}" for i, c in enumerate(cells)) + "\n").table
+    rule = {"id": "r", "type": "allowed_values", "column": "label", "values": allowed}
+    outcome = evaluate_contract(table, Contract.model_validate({"rules": [rule]}), NOW)
+    assert (outcome.violating_rows.nonzero()[0] + 1).tolist() == wrong

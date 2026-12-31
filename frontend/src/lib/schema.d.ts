@@ -1495,6 +1495,12 @@ export interface components {
             encoding: string;
             /** Delimiter */
             delimiter?: string | null;
+            /**
+             * Text Columns
+             * @description CSV columns to keep exactly as written, such as labels. Only an empty cell is missing.
+             * @default []
+             */
+            text_columns: string[];
         };
         /** Body_upload_version_api_v1_datasets__dataset_id__versions_post */
         Body_upload_version_api_v1_datasets__dataset_id__versions_post: {
@@ -1522,6 +1528,12 @@ export interface components {
             encoding: string;
             /** Delimiter */
             delimiter?: string | null;
+            /**
+             * Text Columns
+             * @description CSV columns to keep exactly as written, such as labels. Only an empty cell is missing.
+             * @default []
+             */
+            text_columns: string[];
         };
         /** CategoricalStats */
         CategoricalStats: {

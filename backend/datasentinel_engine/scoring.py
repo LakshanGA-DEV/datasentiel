@@ -222,7 +222,7 @@ def score_quality(
         coverage=available / total,
         dimensions=dimensions,
         critical_violations=critical,
-        warning=f"{critical} critical contract violation{'s' if critical != 1 else ''} exist regardless of this score."
+        warning=f"{critical} critical contract violation{'s exist' if critical != 1 else ' exists'} regardless of this score."
         if critical
         else None,
     )

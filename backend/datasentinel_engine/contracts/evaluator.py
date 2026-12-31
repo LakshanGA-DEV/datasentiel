@@ -11,6 +11,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from ..errors import ExpressionError
+from ..ingestion.inference import parse_datetimes, parse_numbers
 from ..ingestion.table import ColumnData, Table
 from ..types import LogicalType, Model, Severity, clip_text
 from . import models as m
@@ -241,7 +242,9 @@ class _Evaluator:
 
     def _allowed_values(self, rule: m.AllowedValues) -> _Check:
         column = self.load(rule.column)
-        allowed = pc.is_in(column.text, value_set=pa.array(rule.values, type=column.text.type)).to_numpy()
+        allowed = pc.is_in(column.text, value_set=pa.array(rule.values, type=column.text.type)).to_numpy() | _means(
+            column, rule.values
+        )
         bad = ~allowed & ~column.missing
         return self._values(
             rule, bad, ~column.missing, column,
@@ -353,6 +356,24 @@ class _Evaluator:
             "baseline.",
             checked=compared, violations=count, evidence=evidence, rows=bad,
         )  # fmt: skip
+
+
+def _means(column: ColumnData, values: list[str]) -> np.ndarray:
+    """Which values are one of ``values`` when both are read as the type of the column. A file that says True, 1.0 or
+    +1 is stored as true, 1 and 1, and a contract may say either."""
+    listed = pa.chunked_array([pa.array(values, type=pa.string())])
+    kind = column.logical_type
+    if kind.is_numeric:
+        numbers = parse_numbers(listed)
+        return np.isin(column.numeric, numbers[~np.isnan(numbers)])
+    if kind is LogicalType.DATETIME:
+        return column.datetimes.isin(parse_datetimes(listed).dropna()).to_numpy()
+    if kind is LogicalType.BOOLEAN:
+        found: np.ndarray = pc.is_in(
+            column.text, value_set=pa.array([v.strip().lower() for v in values], type=column.text.type)
+        ).to_numpy()
+        return found
+    return np.zeros(len(column), dtype=bool)
 
 
 def _plain(value: Any) -> Any:
