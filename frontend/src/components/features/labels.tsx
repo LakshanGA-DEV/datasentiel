@@ -6,10 +6,12 @@ import { integer, percent, plural } from "@/lib/format";
 import { DataTable, EmptyState, Facts, FilterBar, GlassPanel } from "../ui";
 
 const TRUST: Record<LabelCheck["reliability"], [string, string]> = {
-  reliable: ["Good", "The check tested itself on a copy of this data and did well. Most of the rows below really have a wrong label."],
+  reliable: ["Good", "The check tested itself on a copy of this data. Most of the rows it names really have a wrong label."],
   hint: ["Fair", "The check tested itself on a copy of this data. About half of what it points out is right, so look before you change anything."],
   none: ["Too low", ""],
 };
+
+const NOTHING = "No label stands out. That does not prove that every label is right: the share of planted errors that the check found shows how much it can miss in this data.";
 
 export function LabelWorkspace({ labels: l }: { labels: LabelCheck }) {
   const [given, setGiven] = useState("");
@@ -28,7 +30,7 @@ export function LabelWorkspace({ labels: l }: { labels: LabelCheck }) {
           ["Models agree with labels", percent(l.agreement)],
           ["Always guessing the most common", percent(l.baseline)],
         ]} />
-        <p className="mt-4 max-w-[75ch] text-soft">{explained || l.reason}</p>
+        <p className="mt-4 max-w-[75ch] text-soft">{l.reliability !== "none" && !l.suspects ? NOTHING : explained || l.reason}</p>
         <p className="mt-2 max-w-[75ch] text-soft">A mistake that runs through the whole dataset is not found this way. For that, compare with a version you trust, or write a rule for what must hold.</p>
       </GlassPanel>
       {l.reliability !== "none" && (
